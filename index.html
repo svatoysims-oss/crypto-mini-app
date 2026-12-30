@@ -1,1096 +1,1061 @@
-<!DOCTYPE html>
+
+import http from 'node:http';
+import { randomUUID } from 'node:crypto';
+
+const sections = {
+  info: ['Информация', 'ℹ', '#38A9E8'],
+  market: ['Мнение по рынку', '↗', '#36CFA0'],
+  trade: ['Торговля', '◇', '#B67BF5'],
+  analysis: ['Разбор', '◎', '#F5BC62'],
+  learning: ['Обучение', '▤', '#FF8276'],
+  events: ['Эфиры', '▶', '#19D7D9'],
+  chat: ['Чат клуба', '☏', '#E897C8']
+};
+
+const users = [
+  {id:'u1', name:'Алексей', role:'member', label:'Участник ARCANIX'},
+  {id:'u2', name:'Мария', role:'member', label:'Участник NORTH'},
+  {id:'u3', name:'Евгений', role:'owner', label:'Владелец ARCANIX'},
+  {id:'u4', name:'Анна', role:'owner', label:'Владелец NORTH'},
+  {id:'u5', name:'Даниил', role:'member', label:'Участник двух клубов'},
+  {id:'u6', name:'Олег', role:'member', label:'Истёкший доступ'},
+  {id:'u7', name:'Администратор', role:'platform', label:'Суперадмин'}
+];
+
+const clubs = [
+  {
+    id:'arcanix',
+    name:'ARCANIX VIP',
+    owner:'u3',
+    color:'#FFD15A',
+    about:'Крипторынок, обучение и сообщество.',
+    sections:Object.keys(sections)
+  },
+  {
+    id:'north',
+    name:'NORTH STUDIO',
+    owner:'u4',
+    color:'#76E8C7',
+    about:'Визуальный дизайн и творческая практика.',
+    sections:['info','learning','events','chat']
+  }
+];
+
+const day = 86400000;
+
+const access = [
+  ['u1','arcanix',22],
+  ['u2','north',15],
+  ['u5','arcanix',9],
+  ['u5','north',28],
+  ['u6','arcanix',-2]
+].map(([userId,clubId,days])=>({
+  userId,
+  clubId,
+  until:Date.now()+days*day
+}));
+
+const posts = [
+  {
+    id:'p1',
+    clubId:'arcanix',
+    type:'info',
+    title:'Добро пожаловать в ARCANIX VIP',
+    body:'Начни с правил клуба и первого урока.',
+    status:'published'
+  },
+  {
+    id:'p2',
+    clubId:'arcanix',
+    type:'market',
+    title:'Контекст крипторынка',
+    body:'Учебный пример: изучаем волатильность и ликвидность.',
+    status:'published'
+  },
+  {
+    id:'p3',
+    clubId:'arcanix',
+    type:'analysis',
+    title:'Как анализировать движение рынка',
+    body:'Отделяем проверяемые факты от предположений.',
+    status:'published'
+  },
+  {
+    id:'p4',
+    clubId:'north',
+    type:'info',
+    title:'Добро пожаловать в NORTH',
+    body:'Начни изучать основы композиции.',
+    status:'published'
+  }
+];
+
+const lessons = [
+  {id:'l1', clubId:'arcanix', title:'Урок 1. Перезагрузи голову'},
+  {id:'l2', clubId:'arcanix', title:'Урок 2. Узнай, кто ты в трейдинге'},
+  {id:'l3', clubId:'north', title:'Урок 1. Основы композиции'}
+];
+
+const progress = new Set();
+const checklist = new Set();
+const reminders = new Set();
+const messages = [];
+const audit = [];
+const sessions = new Map();
+
+const active = a => Boolean(a && a.until > Date.now());
+const getUser = id => users.find(u=>u.id===id);
+const getClub = id => clubs.find(c=>c.id===id);
+
+const html = String.raw`<!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Brew & Bites — Telegram Mini App</title>
-  <!-- Официальный скрипт Telegram WebApp -->
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Шрифт Inter -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
-  <style>
-    /* =====================================================================
-       CSS-переменные в стиле Telegram WebApp (Светлая и Темная темы)
-       ===================================================================== */
-    :root {
-      --tg-bg: var(--tg-theme-bg-color, #ffffff);
-      --tg-secondary-bg: var(--tg-theme-secondary-bg-color, #f4f4f5);
-      --tg-text: var(--tg-theme-text-color, #111827);
-      --tg-hint: var(--tg-theme-hint-color, #6b7280);
-      --tg-link: var(--tg-theme-link-color, #2563eb);
-      --tg-button: var(--tg-theme-button-color, #2563eb);
-      --tg-button-text: var(--tg-theme-button-text-color, #ffffff);
-      --tg-card-bg: #ffffff;
-      --tg-border: rgba(0, 0, 0, 0.06);
-      --tg-tab-bg: rgba(255, 255, 255, 0.88);
-      --tg-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
-      --tg-badge-bg: #ef4444;
-    }
-
-    html.dark {
-      --tg-bg: #17212b;
-      --tg-secondary-bg: #0e1621;
-      --tg-text: #f5f5f5;
-      --tg-hint: #8b9bb0;
-      --tg-link: #5eb5f7;
-      --tg-button: #2ea6ff;
-      --tg-button-text: #ffffff;
-      --tg-card-bg: #232e3c;
-      --tg-border: rgba(255, 255, 255, 0.07);
-      --tg-tab-bg: rgba(23, 33, 43, 0.9);
-      --tg-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-      --tg-badge-bg: #ff595a;
-    }
-
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    body {
-      margin: 0;
-      padding: 0;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background-color: var(--tg-secondary-bg);
-      color: var(--tg-text);
-      transition: background-color 0.25s ease, color 0.25s ease;
-      overflow-x: hidden;
-    }
-
-    /* Контейнер мобильного приложения (центрируется на десктопе) */
-    .app-shell {
-      max-width: 480px;
-      min-height: 100vh;
-      margin: 0 auto;
-      background-color: var(--tg-secondary-bg);
-      position: relative;
-      padding-bottom: 88px;
-    }
-
-    .surface-card {
-      background-color: var(--tg-card-bg);
-      border: 1px solid var(--tg-border);
-      box-shadow: var(--tg-shadow);
-    }
-
-    .tg-btn {
-      background-color: var(--tg-button);
-      color: var(--tg-button-text);
-      transition: transform 0.12s ease, opacity 0.15s ease;
-    }
-
-    .tg-btn:active {
-      transform: scale(0.97);
-      opacity: 0.9;
-    }
-
-    /* Скрытие скроллбара для горизонтальных категорий */
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
-    }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
-    }
-
-    /* Нижняя навигация с размытием (iOS / Telegram стиль) */
-    .tab-bar {
-      background-color: var(--tg-tab-bg);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border-top: 1px solid var(--tg-border);
-    }
-
-    /* Анимация вкладок */
-    .tab-pane {
-      display: none;
-      animation: fadeIn 0.22s ease;
-    }
-    .tab-pane.active {
-      display: block;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    /* Нижняя шторка (Bottom Sheet) */
-    .sheet-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.45);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.25s ease;
-      z-index: 60;
-    }
-    .sheet-backdrop.open {
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .sheet-panel {
-      position: fixed;
-      left: 50%;
-      bottom: 0;
-      width: 100%;
-      max-width: 480px;
-      background-color: var(--tg-card-bg);
-      border-top-left-radius: 24px;
-      border-top-right-radius: 24px;
-      transform: translate(-50%, 100%);
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-      z-index: 70;
-      max-height: 88vh;
-      overflow-y: auto;
-    }
-    .sheet-panel.open {
-      transform: translate(-50%, 0);
-    }
-
-    /* Тост-уведомление */
-    .toast {
-      position: fixed;
-      top: 16px;
-      left: 50%;
-      transform: translate(-50%, -120%);
-      z-index: 100;
-      width: calc(100% - 32px);
-      max-width: 420px;
-      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .toast.show {
-      transform: translate(-50%, 0);
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CONTINENTAL</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0B1016;
+  --panel:#151C24;
+  --line:#293440;
+  --blue:#38A9E8;
+  --text:#F4F6F8;
+  --muted:#98A5B4
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font:15px system-ui,sans-serif
+}
+h1,h2,h3,p{margin:0}
+h1{font-size:26px}
+h2{font-size:20px}
+p{line-height:1.6;color:#C7D1DB;white-space:pre-wrap}
+small{font-size:12px;color:var(--muted)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:2px solid var(--blue);
+  outline-offset:3px
+}
+.demo{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+  padding:10px 16px;
+  background:#111820;
+  border-bottom:1px solid var(--line);
+  font-size:12px
+}
+select,input,textarea{
+  border:1px solid var(--line);
+  background:#101820;
+  border-radius:10px;
+  padding:12px;
+  min-width:0
+}
+select{max-width:205px}
+input,textarea{width:100%}
+textarea{min-height:120px;resize:vertical}
+.shell{
+  max-width:440px;
+  margin:auto;
+  min-height:calc(100dvh - 64px);
+  display:flex;
+  flex-direction:column
+}
+.header{
+  position:sticky;
+  top:0;
+  background:#0B1016F5;
+  z-index:2;
+  padding:16px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  border-bottom:1px solid var(--line)
+}
+.brand{font-size:14px;font-weight:800;letter-spacing:1.8px}
+.orbit{color:var(--blue);font-size:24px}
+.main{
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+  padding:20px 16px 28px;
+  flex:1
+}
+.card{
+  border:1px solid var(--line);
+  background:var(--panel);
+  border-radius:16px;
+  padding:16px;
+  display:flex;
+  flex-direction:column;
+  gap:10px
+}
+.club{
+  display:flex;
+  align-items:center;
+  gap:14px;
+  text-align:left;
+  min-height:96px;
+  width:100%;
+  border:1px solid var(--line);
+  background:var(--panel);
+  border-radius:16px;
+  padding:14px
+}
+.logo{
+  flex:none;
+  width:58px;
+  height:58px;
+  background:#090C10;
+  border-radius:15px;
+  display:grid;
+  place-items:center
+}
+.ring{
+  width:34px;
+  height:34px;
+  border:2px solid var(--club);
+  border-radius:50%;
+  box-shadow:0 0 10px var(--club)
+}
+.details{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  flex:1;
+  min-width:0
+}
+.active{color:#36CFA0}
+.expired{color:#F5BC62}
+.nav{
+  position:sticky;
+  bottom:0;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  background:#101820;
+  border-top:1px solid var(--line);
+  padding:8px 0 calc(8px + env(safe-area-inset-bottom));
+  margin-top:auto
+}
+.nav button{min-height:48px;color:var(--blue);font-weight:700}
+.grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:8px
+}
+.tile{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  justify-content:center;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:10px 4px;
+  min-height:86px;
+  font-size:11px;
+  overflow-wrap:anywhere
+}
+.tile i{font-size:26px;font-style:normal;color:var(--accent)}
+.squares{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.square{
+  aspect-ratio:1;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:16px;
+  padding:16px;
+  text-align:left;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  gap:8px
+}
+.square span{font-size:25px;color:var(--blue)}
+.hero{background:#152D40;border-color:#28516B}
+.row{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap
+}
+.primary,.secondary{
+  background:var(--blue);
+  color:#082033;
+  font-weight:750;
+  padding:12px 16px;
+  min-height:44px;
+  border-radius:11px
+}
+.secondary{background:#20313E;color:#BDE6FF}
+.muted{color:var(--muted)}
+.badge{
+  background:#263746;
+  color:#8CD7FF;
+  padding:5px 8px;
+  border-radius:8px;
+  font-size:11px
+}
+.admin{
+  max-width:1120px;
+  margin:auto;
+  padding:24px;
+  display:flex;
+  flex-direction:column;
+  gap:18px
+}
+.admin-nav{display:flex;gap:8px;flex-wrap:wrap}
+.admin-nav button{
+  border-radius:10px;
+  padding:10px 14px;
+  background:var(--panel)
+}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.metric strong{font-size:32px}
+form{display:flex;flex-direction:column;gap:12px}
+#notice{
+  position:fixed;
+  bottom:76px;
+  left:50%;
+  transform:translateX(-50%);
+  z-index:5;
+  background:#263746;
+  padding:12px;
+  border-radius:10px;
+  display:none;
+  max-width:90vw
+}
+@media(max-width:350px){
+  .grid{grid-template-columns:repeat(3,1fr)}
+  .square{padding:12px}
+}
+@media(max-width:650px){
+  .admin{padding:16px}
+  .metrics{grid-template-columns:1fr}
+  .demo{padding:8px}
+  .demo select{max-width:170px}
+}
+</style>
 </head>
+
 <body>
+<div class="demo">
+  <strong>ДЕМО • без платежей</strong>
+  <select id="identity" aria-label="Демо-профиль"></select>
+</div>
 
-  <!-- Всплывающее уведомление (Toast) вместо alert() -->
-  <div id="toast" class="toast surface-card rounded-2xl px-4 py-3 flex items-center gap-3 shadow-xl">
-    <div id="toast-icon" class="w-9 h-9 rounded-xl flex items-center justify-center text-lg bg-emerald-500/15 text-emerald-500">✓</div>
-    <div class="flex-1 min-w-0">
-      <div id="toast-title" class="font-semibold text-sm">Успешно</div>
-      <div id="toast-message" class="text-xs opacity-75 truncate">Заказ оформлен</div>
-    </div>
-  </div>
+<div id="app"></div>
+<div id="notice" role="status"></div>
 
-  <div class="app-shell">
-    <!-- Шапка приложения -->
-    <header class="sticky top-0 z-30 px-4 pt-3 pb-2 flex items-center justify-between" style="background-color: var(--tg-secondary-bg);">
-      <div>
-        <div class="flex items-center gap-2">
-          <span class="text-xl font-extrabold tracking-tight">Brew &amp; Bites</span>
-          <span id="tg-env-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500">Demo</span>
-        </div>
-        <p class="text-xs mt-0.5" style="color: var(--tg-hint);">Свежий кофе, еда и десерты за 15 мин</p>
-      </div>
-      <button onclick="switchTab('profile')" class="w-10 h-10 rounded-full surface-card flex items-center justify-center font-bold text-sm overflow-hidden" aria-label="Профиль" id="header-avatar">
-        Г
-      </button>
-    </header>
+<script>
+const app=document.getElementById('app');
+const select=document.getElementById('identity');
+const S=JSON.parse(document.getElementById('section-data').textContent);
 
-    <!-- ===================================================================
-         ВКЛАДКА 1: МЕНЮ (КАТАЛОГ)
-         =================================================================== -->
-    <main id="tab-menu" class="tab-pane active px-4 pt-2">
-      <!-- Поиск -->
-      <div class="relative mb-3">
-        <svg class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-45" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <circle cx="11" cy="11" r="8"></circle>
-          <path stroke-linecap="round" d="M21 21l-4.35-4.35"></path>
-        </svg>
-        <input
-          id="search-input"
-          type="text"
-          placeholder="Найти кофе, сэндвич, десерт..."
-          class="w-full pl-10 pr-9 py-2.5 rounded-2xl text-sm outline-none surface-card"
-          style="color: var(--tg-text);"
-          oninput="handleSearch(this.value)"
-        />
-        <button
-          id="search-clear"
-          onclick="clearSearch()"
-          class="hidden absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full items-center justify-center text-xs"
-          style="background-color: var(--tg-secondary-bg); color: var(--tg-hint);"
-        >✕</button>
-      </div>
+let me,own=[],token=0;
 
-      <!-- Горизонтальный скролл категорий -->
-      <div id="categories-bar" class="flex gap-2 overflow-x-auto no-scrollbar pb-3 -mx-4 px-4">
-        <!-- Заполняется через JS -->
-      </div>
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({
+  '&':'&amp;',
+  '<':'&lt;',
+  '>':'&gt;',
+  '"':'&quot;',
+  "'":'&#39;'
+}[c]));
 
-      <!-- Сетка товаров (2 колонки) -->
-      <div id="products-grid" class="grid grid-cols-2 gap-3 pb-4">
-        <!-- Заполняется через JS -->
-      </div>
+const date=x=>new Date(x).toLocaleDateString('ru-RU');
 
-      <!-- Пустой результат поиска -->
-      <div id="empty-search" class="hidden text-center py-14">
-        <div class="text-4xl mb-2">🔍</div>
-        <div class="font-semibold text-sm">Ничего не найдено</div>
-        <p class="text-xs mt-1" style="color: var(--tg-hint);">Попробуйте изменить запрос или выбрать другую категорию</p>
-      </div>
-    </main>
+const api=async(path,body)=>{
+  const r=await fetch('/api'+path,{
+    method:body===undefined?'GET':'POST',
+    headers:body===undefined?{}:{'Content-Type':'application/json'},
+    body:body===undefined?undefined:JSON.stringify(body)
+  });
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error);
+  return d;
+};
 
-    <!-- ===================================================================
-         ВКЛАДКА 2: КОРЗИНА
-         =================================================================== -->
-    <main id="tab-cart" class="tab-pane px-4 pt-2">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg font-bold">Корзина</h2>
-        <button id="clear-cart-btn" onclick="clearCart()" class="text-xs font-medium text-red-500 hidden">Очистить</button>
-      </div>
+function notify(t){
+  const el=document.getElementById('notice');
+  el.textContent=t;
+  el.style.display='block';
+  setTimeout(()=>el.style.display='none',2500)
+}
 
-      <!-- Пустая корзина -->
-      <div id="cart-empty" class="surface-card rounded-3xl p-8 text-center my-4">
-        <div class="text-5xl mb-3">🛍️</div>
-        <div class="font-bold text-base">Корзина пока пуста</div>
-        <p class="text-xs mt-1 mb-5" style="color: var(--tg-hint);">Выберите любимые напитки и блюда в каталоге меню</p>
-        <button onclick="switchTab('menu')" class="tg-btn px-5 py-2.5 rounded-2xl text-sm font-semibold">
-          Перейти в меню
-        </button>
-      </div>
+function go(path){
+  if(location.hash==='#'+path)render();
+  else location.hash=path
+}
 
-      <!-- Содержимое корзины -->
-      <div id="cart-content" class="hidden space-y-3 pb-6">
-        <div id="cart-items-list" class="space-y-2.5">
-          <!-- Позиции корзины -->
-        </div>
+const link=(label,path,style='secondary')=>
+  '<button class="'+style+'" data-go="'+esc(path)+'">'+esc(label)+'</button>';
 
-        <!-- Способ получения -->
-        <div class="surface-card rounded-2xl p-3">
-          <div class="text-xs font-semibold mb-2" style="color: var(--tg-hint);">Способ получения</div>
-          <div class="grid grid-cols-2 gap-2 p-1 rounded-xl" style="background-color: var(--tg-secondary-bg);">
-            <button id="delivery-pickup" onclick="setDeliveryMethod('pickup')" class="py-2 rounded-lg text-xs font-semibold transition-all">
-              🏃 Самовывоз (0 ₽)
-            </button>
-            <button id="delivery-courier" onclick="setDeliveryMethod('courier')" class="py-2 rounded-lg text-xs font-semibold transition-all">
-              🛵 Доставка (+150 ₽)
-            </button>
-          </div>
-        </div>
+const action=(label,path,style='primary')=>
+  '<button class="'+style+'" data-action="'+esc(path)+'">'+esc(label)+'</button>';
 
-        <!-- Комментарий к заказу -->
-        <div class="surface-card rounded-2xl p-3">
-          <label for="order-comment" class="block text-xs font-semibold mb-1.5" style="color: var(--tg-hint);">Комментарий к заказу</label>
-          <textarea
-            id="order-comment"
-            rows="2"
-            placeholder="Например: без сахара, на овсяном молоке, домофон 42..."
-            class="w-full rounded-xl p-2.5 text-sm outline-none resize-none"
-            style="background-color: var(--tg-secondary-bg); color: var(--tg-text);"
-          ></textarea>
-        </div>
+const logo=c=>
+  '<div class="logo"><div class="ring" style="--club:'+esc(c.color)+'"></div></div>';
 
-        <!-- Итоговая сводка -->
-        <div class="surface-card rounded-2xl p-4 space-y-2">
-          <div class="flex justify-between text-sm">
-            <span style="color: var(--tg-hint);">Товары</span>
-            <span id="cart-subtotal" class="font-medium">0 ₽</span>
-          </div>
-          <div class="flex justify-between text-sm">
-            <span style="color: var(--tg-hint);">Доставка</span>
-            <span id="cart-delivery-cost" class="font-medium">Бесплатно</span>
-          </div>
-          <div class="flex justify-between text-xs text-emerald-500">
-            <span>Начислим бонусов (5%)</span>
-            <span id="cart-bonus-preview">+0 баллов</span>
-          </div>
-          <div class="border-t pt-2.5 mt-2 flex justify-between items-center" style="border-color: var(--tg-border);">
-            <span class="font-bold text-base">Итого</span>
-            <span id="cart-total" class="font-extrabold text-lg">0 ₽</span>
-          </div>
-        </div>
+const post=p=>
+  '<article class="card"><small>'+esc(S[p.type][0])+'</small><h3>'+esc(p.title)+'</h3><p>'+esc(p.body)+'</p></article>';
 
-        <button onclick="placeOrder()" class="tg-btn w-full py-3.5 rounded-2xl font-bold text-sm shadow-lg">
-          Оформить заказ
-        </button>
-      </div>
-    </main>
+const feed=a=>a.length?
+  a.map(post).join(''):
+  '<div class="card muted">Публикаций пока нет.</div>';
 
-    <!-- ===================================================================
-         ВКЛАДКА 3: ПРОФИЛЬ
-         =================================================================== -->
-    <main id="tab-profile" class="tab-pane px-4 pt-2 space-y-3 pb-6">
-      <h2 class="text-lg font-bold mb-1">Профиль</h2>
+function shell(body,back=''){
+  return '<div class="shell">'+
+    '<header class="header">'+
+    (back?link('‹',back):'<span class="orbit">◯</span>')+
+    '<span class="brand">CONTINENTAL</span></header>'+
+    '<main class="main">'+body+'</main>'+
+    '<nav class="nav">'+
+    link('Мои клубы','clubs','')+
+    link('Профиль','profile','')+
+    '</nav></div>';
+}
 
-      <!-- Карточка пользователя -->
-      <div class="surface-card rounded-3xl p-4 flex items-center gap-3.5">
-        <div id="profile-avatar" class="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center text-2xl font-bold overflow-hidden shrink-0">
-          Г
-        </div>
-        <div class="min-w-0 flex-1">
-          <div id="profile-name" class="font-bold text-base truncate">Гость</div>
-          <div id="profile-username" class="text-xs truncate" style="color: var(--tg-hint);">@guest_demo</div>
-          <div class="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500">
-            ● Участник клуба
-          </div>
-        </div>
-      </div>
+const card=c=>
+  '<button class="club" data-go="club/'+c.id+'">'+
+  logo(c)+
+  '<div class="details"><strong>'+esc(c.name)+'</strong>'+
+  '<small class="'+(c.active?'active':'expired')+'">'+
+  (c.active?'● Активная подписка':'● Доступ истёк')+
+  '</small><small>До '+date(c.until)+'</small></div>›</button>';
 
-      <!-- Бонусная карта -->
-      <div class="rounded-3xl p-5 text-white relative overflow-hidden shadow-lg" style="background: linear-gradient(135deg, #2563eb 0%, #4f46e5 60%, #7c3aed 100%);">
-        <div class="absolute -right-8 -top-8 w-32 h-32 rounded-full bg-white/10"></div>
-        <div class="absolute -left-6 -bottom-10 w-28 h-28 rounded-full bg-white/10"></div>
-        <div class="relative z-10 flex justify-between items-start">
-          <div>
-            <div class="text-xs text-white/80 font-medium">Бонусный баланс</div>
-            <div class="text-3xl font-extrabold mt-1 tracking-tight"><span id="bonus-balance">120</span> <span class="text-base font-semibold opacity-90">баллов</span></div>
-          </div>
-          <span class="text-2xl">✨</span>
-        </div>
-        <div class="relative z-10 mt-4 pt-3 border-t border-white/20 flex justify-between items-center text-xs text-white/85">
-          <span>Кэшбэк 5% с каждого заказа</span>
-          <span class="font-semibold">1 балл = 1 ₽</span>
-        </div>
-      </div>
+function ownerPage(d,tab){
+  const c=d.club,base='admin/'+c.id;
 
-      <!-- Настройки / Переключатель темы -->
-      <div class="surface-card rounded-2xl p-3.5 flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-xl flex items-center justify-center text-lg" style="background-color: var(--tg-secondary-bg);">🌓</div>
-          <div>
-            <div class="text-sm font-semibold">Темная тема</div>
-            <div class="text-xs" style="color: var(--tg-hint);">Удобный предпросмотр интерфейса</div>
-          </div>
-        </div>
-        <button id="theme-toggle" onclick="toggleTheme()" class="w-12 h-7 rounded-full p-1 transition-colors flex items-center bg-gray-300 dark:bg-blue-500" aria-label="Переключить тему">
-          <div id="theme-knob" class="w-5 h-5 rounded-full bg-white shadow transform transition-transform translate-x-0"></div>
-        </button>
-      </div>
+  const nav='<div class="admin-nav">'+
+    link('Обзор',base+'/overview')+
+    link('Контент',base+'/content')+
+    link('Участники',base+'/members')+
+    '</div>';
 
-      <!-- История заказов -->
-      <div class="pt-1">
-        <div class="flex items-center justify-between mb-2">
-          <h3 class="text-sm font-bold">История заказов</h3>
-          <span id="orders-count" class="text-xs" style="color: var(--tg-hint);">0 заказов</span>
-        </div>
-        <div id="orders-history" class="space-y-2.5">
-          <!-- Заполняется через JS -->
-        </div>
-      </div>
-    </main>
+  let body='';
 
-    <!-- ===================================================================
-         НИЖНЯЯ НАВИГАЦИОННАЯ ПАНЕЛЬ (TAB BAR)
-         =================================================================== -->
-    <nav class="tab-bar fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] z-40 px-2 pt-2 pb-3 flex justify-around">
-      <button onclick="switchTab('menu')" id="nav-menu" class="nav-btn flex flex-col items-center gap-1 flex-1 py-1 rounded-xl">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"></path>
-        </svg>
-        <span class="text-[11px] font-semibold">Меню</span>
-      </button>
+  if(tab==='content'){
+    body='<div class="card"><h2>Новая публикация</h2>'+
+      '<form data-form="post" data-club="'+c.id+'">'+
+      '<select name="type">'+
+      ['info','market','analysis']
+        .filter(k=>c.sections.includes(k))
+        .map(k=>'<option value="'+k+'">'+esc(S[k][0])+'</option>')
+        .join('')+
+      '</select>'+
+      '<input name="title" placeholder="Заголовок" required maxlength="150">'+
+      '<textarea name="body" placeholder="Текст" required maxlength="4000"></textarea>'+
+      '<div class="row">'+
+      '<button class="secondary" name="status" value="draft">Черновик</button>'+
+      '<button class="primary" name="status" value="published">Опубликовать</button>'+
+      '</div></form></div>'+
+      d.posts.map(p=>
+        '<div class="card"><small>'+esc(p.status)+'</small>'+
+        '<h3>'+esc(p.title)+'</h3>'+
+        '<p>'+esc(p.body)+'</p>'+
+        (p.status==='draft'?
+          action('Опубликовать','/clubs/'+c.id+'/publish/'+p.id):'')+
+        '</div>'
+      ).join('');
 
-      <button onclick="switchTab('cart')" id="nav-cart" class="nav-btn relative flex flex-col items-center gap-1 flex-1 py-1 rounded-xl">
-        <div class="relative">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path>
-          </svg>
-          <span id="cart-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center" style="background-color: var(--tg-badge-bg);">0</span>
-        </div>
-        <span class="text-[11px] font-semibold">Корзина</span>
-      </button>
+  }else if(tab==='members'){
+    body=d.members.map(m=>
+      '<div class="card row"><strong>'+esc(m.name)+'</strong>'+
+      '<small>'+date(m.until)+'</small>'+
+      action('+30 дней, тест','/clubs/'+c.id+'/grant/'+m.userId,'secondary')+
+      '</div>'
+    ).join('');
 
-      <button onclick="switchTab('profile')" id="nav-profile" class="nav-btn flex flex-col items-center gap-1 flex-1 py-1 rounded-xl">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
-        </svg>
-        <span class="text-[11px] font-semibold">Профиль</span>
-      </button>
-    </nav>
-  </div>
+  }else{
+    body='<div class="metrics">'+
+      '<div class="card metric"><small>Активные</small><strong>'+
+      d.members.filter(x=>x.active).length+'</strong></div>'+
+      '<div class="card metric"><small>Истёкшие</small><strong>'+
+      d.members.filter(x=>!x.active).length+'</strong></div>'+
+      '<div class="card metric"><small>Публикации</small><strong>'+
+      d.posts.filter(x=>x.status==='published').length+'</strong></div>'+
+      '</div><div class="card"><h2>Платежи отключены</h2>'+
+      '<p>Telegram Stars и выплаты будут подключены после утверждения модели.</p></div>';
+  }
 
-  <!-- =====================================================================
-       НИЖНЯЯ ШТОРКА (BOTTOM SHEET) ДЛЯ ДЕТАЛЕЙ ТОВАРА
-       ===================================================================== -->
-  <div id="sheet-backdrop" class="sheet-backdrop" onclick="closeProductSheet()"></div>
-  <div id="sheet-panel" class="sheet-panel p-4 pb-6">
-    <div class="w-10 h-1 rounded-full mx-auto mb-4 opacity-25" style="background-color: var(--tg-text);"></div>
-    <div id="sheet-content">
-      <!-- Заполняется динамически -->
-    </div>
-  </div>
+  return '<main class="admin">'+
+    '<div class="brand">CONTINENTAL / КАБИНЕТ АВТОРА</div>'+
+    '<h1>'+esc(c.name)+'</h1>'+nav+body+'</main>';
+}
 
-  <script>
-    /* =====================================================================
-       1. ДАННЫЕ КАТАЛОГА
-       ===================================================================== */
-    const CATEGORIES = ['Все', 'Кофе', 'Еда', 'Десерты', 'Мерч'];
+async function render(){
+  const run=++token;
 
-    const PRODUCTS = [
-      {
-        id: 'p1',
-        name: 'Капучино',
-        category: 'Кофе',
-        price: 290,
-        weight: '300 мл',
-        shortDesc: 'Классика с нежной молочной пенкой',
-        fullDesc: 'Двойной эспрессо из 100% арабики Бразилия Серрадо и бархатистое взбитое молоко. Идеальный баланс горчинки и сладости.',
-        emoji: '☕',
-        gradient: 'from-amber-400/25 via-orange-300/20 to-amber-500/30',
-        tag: 'Хит'
-      },
-      {
-        id: 'p2',
-        name: 'Айс Латте Карамель',
-        category: 'Кофе',
-        price: 340,
-        weight: '400 мл',
-        shortDesc: 'Освежающий эспрессо со льдом и карамелью',
-        fullDesc: 'Охлажденное молоко, кубики льда, шот свежего эспрессо и домашняя соленая карамель.',
-        emoji: '🧋',
-        gradient: 'from-yellow-400/25 via-amber-300/20 to-orange-400/30',
-        tag: 'Новинка'
-      },
-      {
-        id: 'p3',
-        name: 'Матча Латте',
-        category: 'Кофе',
-        price: 360,
-        weight: '300 мл',
-        shortDesc: 'Японский зеленый чай с молоком',
-        fullDesc: 'Церемониальная матча из Удзи, взбитая до гладкой текстуры с теплым молоком. Можно заменить на кокосовое или овсяное.',
-        emoji: '🍵',
-        gradient: 'from-emerald-400/25 via-green-300/20 to-teal-400/30',
-        tag: ''
-      },
-      {
-        id: 'p4',
-        name: 'Круассан с лососем',
-        category: 'Еда',
-        price: 490,
-        weight: '190 г',
-        shortDesc: 'Сливочный сыр, слабосоленый лосось, зелень',
-        fullDesc: 'Свежий хрустящий круассан на сливочном масле с нежным крем-чизом, ломтиками лосося и свежим огурцом.',
-        emoji: '🥐',
-        gradient: 'from-rose-400/20 via-orange-300/20 to-amber-400/25',
-        tag: 'Хит'
-      },
-      {
-        id: 'p5',
-        name: 'Боул с авокадо',
-        category: 'Еда',
-        price: 540,
-        weight: '320 г',
-        shortDesc: 'Киноа, авокадо, эдамаме и кунжутный соус',
-        fullDesc: 'Сбалансированный завтрак или обед: теплый киноа, спелый авокадо, бобы эдамаме, томаты черри и яйцо пашот.',
-        emoji: '🥗',
-        gradient: 'from-lime-400/25 via-emerald-300/20 to-green-500/25',
-        tag: ''
-      },
-      {
-        id: 'p6',
-        name: 'Сан-Себастьян',
-        category: 'Десерты',
-        price: 390,
-        weight: '140 г',
-        shortDesc: 'Обожженный баскский чизкейк',
-        fullDesc: 'Нежнейшая кремовая серединка и карамелизированная корочка. Подается с теплым соусом из бельгийского шоколада.',
-        emoji: '🍰',
-        gradient: 'from-pink-400/20 via-rose-300/20 to-orange-300/25',
-        tag: 'Топ'
-      },
-      {
-        id: 'p7',
-        name: 'Шоколадный кукис',
-        category: 'Десерты',
-        price: 210,
-        weight: '95 г',
-        shortDesc: 'Мягкое печенье с темным шоколадом',
-        fullDesc: 'Выпекаем каждое утро: хрустящие края, мягкий центр и крупные капли 70% темного шоколада с щепоткой морской соли.',
-        emoji: '🍪',
-        gradient: 'from-amber-700/20 via-orange-400/20 to-yellow-500/20',
-        tag: ''
-      },
-      {
-        id: 'p8',
-        name: 'Термокружка Minimal',
-        category: 'Мерч',
-        price: 1290,
-        weight: '380 мл',
-        shortDesc: 'Держит тепло до 6 часов, матовая сталь',
-        fullDesc: 'Стильная многоразовая кружка с герметичной крышкой и фирменным логотипом. Дарим скидку 10% при заказе кофе в свою кружку!',
-        emoji: '🥤',
-        gradient: 'from-slate-400/25 via-blue-300/20 to-indigo-400/25',
-        tag: 'Eco'
-      },
-      {
-        id: 'p9',
-        name: 'Шоппер Brew & Bites',
-        category: 'Мерч',
-        price: 890,
-        weight: 'Хлопок 100%',
-        shortDesc: 'Плотная ткань 240 г/м², удобные ручки',
-        fullDesc: 'Минималистичная сумка-шоппер для ноутбука, книг и покупок. Экологичная альтернатива пакетам.',
-        emoji: '👜',
-        gradient: 'from-indigo-400/25 via-purple-300/20 to-blue-400/25',
-        tag: ''
-      }
-    ];
+  const [page,id,section,sub]=location.hash.slice(1).split('/');
 
-    /* =====================================================================
-       2. СОСТОЯНИЕ ПРИЛОЖЕНИЯ И TELEGRAM WEBAPP
-       ===================================================================== */
-    const STORAGE_KEYS = {
-      cart: 'tma_shop_cart_v1',
-      orders: 'tma_shop_orders_v1',
-      bonus: 'tma_shop_bonus_v1',
-      theme: 'tma_shop_theme_v1'
-    };
+  const set=v=>{
+    if(run===token)app.innerHTML=v
+  };
 
-    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
-    const isInsideTelegram = Boolean(tg && tg.initData && tg.initData.length > 0);
+  try{
+    if(me.role==='platform'){
+      const d=await api('/platform');
 
-    let state = {
-      activeTab: 'menu',
-      selectedCategory: 'Все',
-      searchQuery: '',
-      deliveryMethod: 'pickup', // 'pickup' | 'courier'
-      cart: loadJSON(STORAGE_KEYS.cart, {}), // { productId: qty }
-      orders: loadJSON(STORAGE_KEYS.orders, []),
-      bonus: Number(localStorage.getItem(STORAGE_KEYS.bonus) || 120),
-      isDark: false
-    };
-
-    function loadJSON(key, fallback) {
-      try {
-        const raw = localStorage.getItem(key);
-        return raw ? JSON.parse(raw) : fallback;
-      } catch (e) {
-        return fallback;
-      }
+      return set(
+        '<main class="admin"><h1>Платформа CONTINENTAL</h1>'+
+        d.map(c=>
+          '<div class="card"><h2>'+esc(c.name)+'</h2>'+
+          '<p>Активных участников: '+c.members+'</p></div>'
+        ).join('')+
+        '<small>Тестовые данные. Платежи отключены.</small></main>'
+      );
     }
 
-    function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(state.cart));
-        localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(state.orders));
-        localStorage.setItem(STORAGE_KEYS.bonus, String(state.bonus));
-        localStorage.setItem(STORAGE_KEYS.theme, state.isDark ? 'dark' : 'light');
-      } catch (e) {
-        // Игнорируем ошибки квоты localStorage
-      }
+    if(me.role==='owner'){
+      const c=own[0];
+      const d=await api('/clubs/'+c.id+'/admin');
+
+      return set(ownerPage(
+        d,
+        page==='admin'&&id===c.id?section:'overview'
+      ));
     }
 
-    function triggerHaptic(type = 'light') {
-      try {
-        if (tg && tg.HapticFeedback) {
-          if (type === 'success' || type === 'error' || type === 'warning') {
-            tg.HapticFeedback.notificationOccurred(type);
-          } else {
-            tg.HapticFeedback.impactOccurred(type);
-          }
-        }
-      } catch (e) {}
+    if(page==='profile'){
+      return set(shell(
+        '<h1>'+esc(me.name)+'</h1>'+
+        '<div class="card"><h2>Профиль</h2>'+
+        '<p>Мои подписки: '+own.length+'</p>'+
+        '<small>Образовательный прогресс демонстрационный.</small></div>'
+      ));
     }
 
-    /* =====================================================================
-       3. ИНИЦИАЛИЗАЦИЯ ПРОФИЛЯ И ТЕМЫ
-       ===================================================================== */
-    function initTelegramAndTheme() {
-      const badge = document.getElementById('tg-env-badge');
+    if(page!=='club'){
+      return set(shell(
+        '<h1>Мои клубы</h1>'+
+        (own.map(card).join('')||'<div class="card">Нет клубов</div>')
+      ));
+    }
 
-      if (tg) {
-        try {
-          tg.ready();
-          tg.expand();
-        } catch (e) {}
+    const c=own.find(c=>c.id===id);
+    const base='club/'+id;
+
+    if(!c||!c.active){
+      return set(shell(
+        '<h1>Доступ недоступен</h1><p>Нет активной подписки.</p>',
+        'clubs'
+      ));
+    }
+
+    const d=await api('/clubs/'+id);
+
+    if(!section){
+      return set(shell(
+        '<div class="club">'+logo(c)+
+        '<div class="details"><h2>'+esc(c.name)+'</h2>'+
+        '<small class="active">● Доступ активен</small></div></div>'+
+        '<div class="grid">'+
+        c.sections.map(k=>
+          '<button class="tile" style="--accent:'+S[k][2]+'" data-go="'+base+'/'+k+'">'+
+          '<i>'+S[k][1]+'</i>'+esc(S[k][0])+'</button>'
+        ).join('')+
+        '</div><h2>Последние публикации</h2>'+feed(d.posts),
+        'clubs'
+      ));
+    }
+
+    if(!c.sections.includes(section)){
+      return set(shell('<h1>Раздел недоступен</h1>',base));
+    }
+
+    let body='<h1>'+esc(S[section][0])+'</h1>';
+
+    if(section==='info'){
+      if(sub==='start'){
+        body+='<h2>С чего начать</h2>'+
+          ['rules','lesson','intro'].map((s,i)=>
+            action(
+              (d.checklist.includes(s)?'✓ ':'○ ')+
+              ['Прочитать правила','Пройти первый урок','Изучить разделы'][i],
+              '/clubs/'+id+'/step/'+s,
+              'secondary'
+            )
+          ).join('');
+
+      }else if(sub==='rules'){
+        body+='<div class="card"><p>Уважай участников, не распространяй закрытые материалы и не публикуй спам.</p></div>';
+
+      }else if(sub==='support'){
+        body+='<div class="card"><p>Контакт поддержки настраивается владельцем клуба.</p></div>';
+
+      }else{
+        body+='<div class="card hero"><h2>Добро пожаловать!</h2>'+
+          '<p>'+esc(c.about)+'</p></div><div class="squares">'+
+          [
+            ['✓','С чего начать','info/start'],
+            ['◇','Правила клуба','info/rules'],
+            ['◷','Расписание эфиров','events'],
+            ['?','Поддержка','info/support']
+          ].filter(x=>x[2]!=='events'||c.sections.includes('events'))
+          .map(x=>
+            '<button class="square" data-go="'+base+'/'+x[2]+'">'+
+            '<span>'+x[0]+'</span><strong>'+x[1]+'</strong></button>'
+          ).join('')+
+          '</div>'+feed(d.posts.filter(p=>p.type==='info'));
       }
 
-      if (isInsideTelegram) {
-        badge.textContent = 'Telegram';
-        badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500';
-      }
+    }else if(section==='learning'){
+      body+=d.lessons.map(l=>
+        '<div class="card"><h3>'+esc(l.title)+'</h3>'+
+        '<small>Видео не загружено</small>'+
+        action(
+          l.done?'✓ Завершён':'Отметить завершённым',
+          '/clubs/'+id+'/lesson/'+l.id,
+          'secondary'
+        )+'</div>'
+      ).join('');
 
-      // Определяем тему: сохраненная -> Telegram colorScheme -> светлая
-      const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
-      if (savedTheme === 'dark') {
-        state.isDark = true;
-      } else if (savedTheme === 'light') {
-        state.isDark = false;
-      } else if (tg && tg.colorScheme === 'dark') {
-        state.isDark = true;
-      } else {
-        state.isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      }
-      applyTheme();
+    }else if(section==='trade'){
+      body+='<div class="card"><span class="badge">Учебный пример</span>'+
+        '<h3>Торговый сценарий</h3>'+
+        '<p>Реальные сигналы и доходность не заданы.</p></div>';
 
-      // Заполняем данные пользователя из Telegram или Demo
-      const user = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : null;
-      const nameEl = document.getElementById('profile-name');
-      const usernameEl = document.getElementById('profile-username');
-      const avatarEl = document.getElementById('profile-avatar');
-      const headerAvatar = document.getElementById('header-avatar');
+    }else if(section==='events'){
+      body+='<div class="card"><h2>Ближайший эфир</h2>'+
+        '<p>Демонстрационное событие</p>'+
+        action(
+          d.reminder?'✓ Напоминание включено':'Напомнить',
+          '/clubs/'+id+'/remind',
+          'secondary'
+        )+'</div>'+
+        '<div class="card"><h2>Архив</h2><small>Записи не загружены</small></div>';
 
-      if (user) {
-        const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Пользователь';
-        const initials = (user.first_name ? user.first_name[0] : 'П').toUpperCase();
-        nameEl.textContent = fullName;
-        usernameEl.textContent = user.username ? `@${user.username}` : `ID: ${user.id}`;
-        if (user.photo_url) {
-          avatarEl.innerHTML = `<img src="${user.photo_url}" alt="${fullName}" class="w-full h-full object-cover" onerror="this.parentElement.textContent='${initials}'" />`;
-          headerAvatar.innerHTML = `<img src="${user.photo_url}" alt="${fullName}" class="w-full h-full object-cover" onerror="this.parentElement.textContent='${initials}'" />`;
-        } else {
-          avatarEl.textContent = initials;
-          headerAvatar.textContent = initials;
-        }
-      } else {
-        nameEl.textContent = 'Гость';
-        usernameEl.textContent = '@guest_demo (демо-режим)';
-        avatarEl.textContent = 'Г';
-        headerAvatar.textContent = 'Г';
-      }
+    }else if(section==='chat'){
+      const m=await api('/clubs/'+id+'/chat');
+
+      body+=m.map(x=>
+        '<div class="card"><small>'+esc(x.name)+'</small>'+
+        '<p>'+esc(x.text)+'</p></div>'
+      ).join('')+
+      '<form data-form="chat" data-club="'+id+'">'+
+      '<input name="text" maxlength="1000" required placeholder="Сообщение">'+
+      '<button class="primary">Отправить</button></form>';
+
+    }else{
+      body+=feed(d.posts.filter(p=>p.type===section));
     }
 
-    function applyTheme() {
-      const html = document.documentElement;
-      const toggle = document.getElementById('theme-toggle');
-      const knob = document.getElementById('theme-knob');
+    set(shell(body,base));
 
-      if (state.isDark) {
-        html.classList.add('dark');
-        toggle.className = 'w-12 h-7 rounded-full p-1 transition-colors flex items-center bg-blue-500';
-        knob.style.transform = 'translateX(20px)';
-      } else {
-        html.classList.remove('dark');
-        toggle.className = 'w-12 h-7 rounded-full p-1 transition-colors flex items-center bg-gray-300';
-        knob.style.transform = 'translateX(0px)';
-      }
+  }catch(e){
+    set(shell('<div class="card">'+esc(e.message)+'</div>','clubs'))
+  }
+}
+
+async function refresh(){
+  own=await api('/clubs');
+  await render()
+}
+
+async function login(id){
+  me=await api('/session',{userId:id});
+  select.value=id;
+  own=await api('/clubs');
+  go('clubs')
+}
+
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-go],[data-action]');
+  if(!b)return;
+
+  if(b.dataset.go)return go(b.dataset.go);
+
+  b.disabled=true;
+
+  try{
+    await api(b.dataset.action,{});
+    await refresh()
+  }catch(e){
+    notify(e.message)
+  }finally{
+    b.disabled=false
+  }
+});
+
+document.addEventListener('submit',async e=>{
+  const f=e.target.closest('form[data-form]');
+  if(!f)return;
+
+  e.preventDefault();
+
+  const data=Object.fromEntries(new FormData(f));
+  const id=f.dataset.club;
+  const b=e.submitter;
+
+  if(b)b.disabled=true;
+
+  try{
+    if(f.dataset.form==='post'){
+      data.status=b?.value||'draft';
+      await api('/clubs/'+id+'/posts',data)
+    }else{
+      await api('/clubs/'+id+'/chat',data);
     }
 
-    function toggleTheme() {
-      state.isDark = !state.isDark;
-      applyTheme();
-      saveState();
-      triggerHaptic('light');
-    }
+    await refresh()
 
-    /* =====================================================================
-       4. НАВИГАЦИЯ ПО ВКЛАДКАМ
-       ===================================================================== */
-    function switchTab(tabName) {
-      state.activeTab = tabName;
-      document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
-      document.getElementById(`tab-${tabName}`).classList.add('active');
+  }catch(e){
+    notify(e.message)
+  }finally{
+    if(b)b.disabled=false
+  }
+});
 
-      document.querySelectorAll('.nav-btn').forEach(btn => {
-        btn.style.color = 'var(--tg-hint)';
-      });
-      const activeBtn = document.getElementById(`nav-${tabName}`);
-      if (activeBtn) activeBtn.style.color = 'var(--tg-link)';
+select.onchange=()=>login(select.value).catch(e=>notify(e.message));
 
-      if (tabName === 'cart') renderCart();
-      if (tabName === 'profile') renderProfile();
-      triggerHaptic('light');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+window.onhashchange=()=>{
+  if(me)render()
+};
 
-    /* =====================================================================
-       5. КАТАЛОГ, ПОИСК И КАТЕГОРИИ
-       ===================================================================== */
-    function renderCategories() {
-      const bar = document.getElementById('categories-bar');
-      bar.innerHTML = CATEGORIES.map(cat => {
-        const isActive = cat === state.selectedCategory;
-        return `
-          <button
-            onclick="selectCategory('${cat}')"
-            class="shrink-0 px-4 py-2 rounded-2xl text-xs font-semibold transition-all ${
-              isActive ? 'tg-btn shadow-sm' : 'surface-card'
-            }"
-            style="${isActive ? '' : 'color: var(--tg-text);'}"
-          >
-            ${cat}
-          </button>
-        `;
-      }).join('');
-    }
+(async()=>{
+  const u=await api('/users');
 
-    function selectCategory(cat) {
-      state.selectedCategory = cat;
-      renderCategories();
-      renderProducts();
-      triggerHaptic('light');
-    }
+  select.innerHTML=u.map(x=>
+    '<option value="'+x.id+'">'+esc(x.label)+'</option>'
+  ).join('');
 
-    function handleSearch(val) {
-      state.searchQuery = val.trim().toLowerCase();
-      const clearBtn = document.getElementById('search-clear');
-      clearBtn.classList.toggle('hidden', state.searchQuery.length === 0);
-      clearBtn.classList.toggle('flex', state.searchQuery.length > 0);
-      renderProducts();
-    }
-
-    function clearSearch() {
-      const input = document.getElementById('search-input');
-      input.value = '';
-      handleSearch('');
-    }
-
-    function renderProducts() {
-      const grid = document.getElementById('products-grid');
-      const emptyEl = document.getElementById('empty-search');
-
-      const filtered = PRODUCTS.filter(p => {
-        const matchCat = state.selectedCategory === 'Все' || p.category === state.selectedCategory;
-        const matchQuery = !state.searchQuery ||
-          p.name.toLowerCase().includes(state.searchQuery) ||
-          p.shortDesc.toLowerCase().includes(state.searchQuery) ||
-          p.category.toLowerCase().includes(state.searchQuery);
-        return matchCat && matchQuery;
-      });
-
-      if (filtered.length === 0) {
-        grid.innerHTML = '';
-        emptyEl.classList.remove('hidden');
-        return;
-      }
-
-      emptyEl.classList.add('hidden');
-      grid.innerHTML = filtered.map(p => {
-        const qty = state.cart[p.id] || 0;
-        return `
-          <div class="surface-card rounded-3xl p-2.5 flex flex-col justify-between transition-transform active:scale-[0.98]">
-            <div onclick="openProductSheet('${p.id}')" class="cursor-pointer">
-              <div class="relative h-28 rounded-2xl bg-gradient-to-br ${p.gradient} flex items-center justify-center text-5xl mb-2.5 overflow-hidden">
-                ${p.tag ? `<span class="absolute top-2 left-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/85 text-gray-900 shadow-sm">${p.tag}</span>` : ''}
-                <span class="select-none">${p.emoji}</span>
-              </div>
-              <div class="font-bold text-sm leading-tight line-clamp-1">${p.name}</div>
-              <p class="text-[11px] mt-1 leading-snug line-clamp-2" style="color: var(--tg-hint);">${p.shortDesc}</p>
-            </div>
-
-            <div class="mt-3 pt-1 flex items-center justify-between gap-1">
-              <div class="font-extrabold text-sm">${p.price} ₽</div>
-              ${qty === 0 ? `
-                <button
-                  onclick="event.stopPropagation(); changeCartQty('${p.id}', 1)"
-                  class="tg-btn w-8 h-8 rounded-xl flex items-center justify-center text-lg font-bold shadow-sm"
-                  aria-label="Добавить ${p.name}"
-                >+</button>
-              ` : `
-                <div onclick="event.stopPropagation()" class="flex items-center gap-1 rounded-xl p-0.5 tg-btn">
-                  <button onclick="changeCartQty('${p.id}', -1)" class="w-6 h-7 flex items-center justify-center font-bold text-sm">−</button>
-                  <span class="text-xs font-bold min-w-[14px] text-center">${qty}</span>
-                  <button onclick="changeCartQty('${p.id}', 1)" class="w-6 h-7 flex items-center justify-center font-bold text-sm">+</button>
-                </div>
-              `}
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    /* =====================================================================
-       6. НИЖНЯЯ ШТОРКА (BOTTOM SHEET) С ДЕТАЛЯМИ ТОВАРА
-       ===================================================================== */
-    function openProductSheet(productId) {
-      const p = PRODUCTS.find(item => item.id === productId);
-      if (!p) return;
-      const qty = state.cart[p.id] || 0;
-
-      const content = document.getElementById('sheet-content');
-      content.innerHTML = `
-        <div class="h-44 rounded-3xl bg-gradient-to-br ${p.gradient} flex items-center justify-center text-7xl mb-4 relative">
-          ${p.tag ? `<span class="absolute top-3 left-3 text-xs font-bold px-2.5 py-1 rounded-full bg-white/90 text-gray-900 shadow-sm">${p.tag}</span>` : ''}
-          <span>${p.emoji}</span>
-        </div>
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <h3 class="text-xl font-extrabold">${p.name}</h3>
-            <span class="text-xs font-medium" style="color: var(--tg-hint);">${p.category} · ${p.weight}</span>
-          </div>
-          <div class="text-xl font-extrabold">${p.price} ₽</div>
-        </div>
-        <p class="text-sm mt-3 leading-relaxed" style="color: var(--tg-hint);">${p.fullDesc}</p>
-
-        <div class="mt-6 flex items-center gap-3">
-          ${qty > 0 ? `
-            <div class="flex items-center justify-between rounded-2xl px-2 py-1 surface-card w-32">
-              <button onclick="changeCartQty('${p.id}', -1); openProductSheet('${p.id}')" class="w-9 h-9 font-bold text-lg">−</button>
-              <span class="font-bold text-sm">${qty}</span>
-              <button onclick="changeCartQty('${p.id}', 1); openProductSheet('${p.id}')" class="w-9 h-9 font-bold text-lg">+</button>
-            </div>
-            <button onclick="closeProductSheet(); switchTab('cart')" class="tg-btn flex-1 py-3.5 rounded-2xl font-bold text-sm">
-              В корзину (${p.price * qty} ₽)
-            </button>
-          ` : `
-            <button onclick="changeCartQty('${p.id}', 1); openProductSheet('${p.id}')" class="tg-btn w-full py-3.5 rounded-2xl font-bold text-sm">
-              Добавить в корзину за ${p.price} ₽
-            </button>
-          `}
-        </div>
-      `;
-
-      document.getElementById('sheet-backdrop').classList.add('open');
-      document.getElementById('sheet-panel').classList.add('open');
-      triggerHaptic('light');
-    }
-
-    function closeProductSheet() {
-      document.getElementById('sheet-backdrop').classList.remove('open');
-      document.getElementById('sheet-panel').classList.remove('open');
-    }
-
-    /* =====================================================================
-       7. КОРЗИНА И ОФОРМЛЕНИЕ ЗАКАЗА
-       ===================================================================== */
-    function changeCartQty(productId, delta) {
-      const next = (state.cart[productId] || 0) + delta;
-      if (next <= 0) {
-        delete state.cart[productId];
-      } else {
-        state.cart[productId] = next;
-      }
-      saveState();
-      updateCartBadge();
-      renderProducts();
-      if (state.activeTab === 'cart') renderCart();
-      triggerHaptic('light');
-    }
-
-    function removeFromCart(productId) {
-      delete state.cart[productId];
-      saveState();
-      updateCartBadge();
-      renderProducts();
-      renderCart();
-      triggerHaptic('light');
-    }
-
-    function clearCart() {
-      state.cart = {};
-      saveState();
-      updateCartBadge();
-      renderProducts();
-      renderCart();
-      triggerHaptic('warning');
-    }
-
-    function updateCartBadge() {
-      const totalItems = Object.values(state.cart).reduce((sum, n) => sum + n, 0);
-      const badge = document.getElementById('cart-badge');
-      if (totalItems > 0) {
-        badge.textContent = totalItems > 99 ? '99+' : totalItems;
-        badge.classList.remove('hidden');
-      } else {
-        badge.classList.add('hidden');
-      }
-    }
-
-    function setDeliveryMethod(method) {
-      state.deliveryMethod = method;
-      renderCart();
-      triggerHaptic('light');
-    }
-
-    function renderCart() {
-      const entries = Object.entries(state.cart);
-      const emptyEl = document.getElementById('cart-empty');
-      const contentEl = document.getElementById('cart-content');
-      const clearBtn = document.getElementById('clear-cart-btn');
-
-      if (entries.length === 0) {
-        emptyEl.classList.remove('hidden');
-        contentEl.classList.add('hidden');
-        clearBtn.classList.add('hidden');
-        return;
-      }
-
-      emptyEl.classList.add('hidden');
-      contentEl.classList.remove('hidden');
-      clearBtn.classList.remove('hidden');
-
-      let subtotal = 0;
-      const listEl = document.getElementById('cart-items-list');
-      listEl.innerHTML = entries.map(([id, qty]) => {
-        const p = PRODUCTS.find(item => item.id === id);
-        if (!p) return '';
-        const itemSum = p.price * qty;
-        subtotal += itemSum;
-        return `
-          <div class="surface-card rounded-2xl p-3 flex items-center gap-3">
-            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br ${p.gradient} flex items-center justify-center text-3xl shrink-0">
-              ${p.emoji}
-            </div>
-            <div class="flex-1 min-w-0">
-              <div class="font-bold text-sm truncate">${p.name}</div>
-              <div class="text-xs mt-0.5" style="color: var(--tg-hint);">${p.price} ₽ × ${qty} = <strong style="color: var(--tg-text);">${itemSum} ₽</strong></div>
-              <div class="flex items-center gap-2 mt-2">
-                <div class="flex items-center rounded-xl p-0.5" style="background-color: var(--tg-secondary-bg);">
-                  <button onclick="changeCartQty('${p.id}', -1)" class="w-7 h-6 flex items-center justify-center font-bold text-sm">−</button>
-                  <span class="text-xs font-bold min-w-[18px] text-center">${qty}</span>
-                  <button onclick="changeCartQty('${p.id}', 1)" class="w-7 h-6 flex items-center justify-center font-bold text-sm">+</button>
-                </div>
-                <button onclick="removeFromCart('${p.id}')" class="text-[11px] font-medium text-red-500 ml-auto">Удалить</button>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      const deliveryCost = state.deliveryMethod === 'courier' ? 150 : 0;
-      const total = subtotal + deliveryCost;
-      const bonusEarned = Math.round(subtotal * 0.05);
-
-      const pickupBtn = document.getElementById('delivery-pickup');
-      const courierBtn = document.getElementById('delivery-courier');
-      if (state.deliveryMethod === 'pickup') {
-        pickupBtn.style.backgroundColor = 'var(--tg-card-bg)';
-        pickupBtn.style.color = 'var(--tg-text)';
-        pickupBtn.classList.add('shadow-sm');
-        courierBtn.style.backgroundColor = 'transparent';
-        courierBtn.style.color = 'var(--tg-hint)';
-        courierBtn.classList.remove('shadow-sm');
-      } else {
-        courierBtn.style.backgroundColor = 'var(--tg-card-bg)';
-        courierBtn.style.color = 'var(--tg-text)';
-        courierBtn.classList.add('shadow-sm');
-        pickupBtn.style.backgroundColor = 'transparent';
-        pickupBtn.style.color = 'var(--tg-hint)';
-        pickupBtn.classList.remove('shadow-sm');
-      }
-
-      document.getElementById('cart-subtotal').textContent = `${subtotal} ₽`;
-      document.getElementById('cart-delivery-cost').textContent = deliveryCost === 0 ? 'Бесплатно' : `${deliveryCost} ₽`;
-      document.getElementById('cart-bonus-preview').textContent = `+${bonusEarned} баллов`;
-      document.getElementById('cart-total').textContent = `${total} ₽`;
-    }
-
-    function placeOrder() {
-      const entries = Object.entries(state.cart);
-      if (entries.length === 0) return;
-
-      const items = entries.map(([id, qty]) => {
-        const p = PRODUCTS.find(item => item.id === id);
-        return { id, name: p.name, qty, price: p.price, emoji: p.emoji };
-      });
-      const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
-      const deliveryCost = state.deliveryMethod === 'courier' ? 150 : 0;
-      const total = subtotal + deliveryCost;
-      const bonusEarned = Math.round(subtotal * 0.05);
-      const comment = document.getElementById('order-comment').value.trim();
-
-      const newOrder = {
-        id: Math.floor(1000 + Math.random() * 9000),
-        date: new Date().toLocaleString('ru-RU', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
-        method: state.deliveryMethod === 'courier' ? 'Доставка' : 'Самовывоз',
-        comment,
-        items,
-        total,
-        bonusEarned,
-        status: 'Готовится'
-      };
-
-      state.orders.unshift(newOrder);
-      state.bonus += bonusEarned;
-      state.cart = {};
-      document.getElementById('order-comment').value = '';
-      saveState();
-
-      updateCartBadge();
-      renderProducts();
-      renderCart();
-      renderProfile();
-
-      triggerHaptic('success');
-      showToast(`Заказ #${newOrder.id} оформлен!`, `Начислили +${bonusEarned} баллов. Спасибо за заказ.`);
-
-      // Опциональная отправка данных в бота Telegram, если открыто из Keyboard Button
-      if (isInsideTelegram && typeof tg.sendData === 'function') {
-        try {
-          tg.sendData(JSON.stringify({
-            order_id: newOrder.id,
-            total: newOrder.total,
-            method: newOrder.method,
-            items: newOrder.items,
-            comment: newOrder.comment
-          }));
-        } catch (e) {}
-      }
-
-      setTimeout(() => switchTab('profile'), 450);
-    }
-
-    /* =====================================================================
-       8. ПРОФИЛЬ И ИСТОРИЯ ЗАКАЗОВ
-       ===================================================================== */
-    function renderProfile() {
-      document.getElementById('bonus-balance').textContent = state.bonus;
-      document.getElementById('orders-count').textContent = `${state.orders.length} ${declOfNum(state.orders.length, ['заказ', 'заказа', 'заказов'])}`;
-
-      const historyEl = document.getElementById('orders-history');
-      if (state.orders.length === 0) {
-        historyEl.innerHTML = `
-          <div class="surface-card rounded-2xl p-6 text-center">
-            <div class="text-3xl mb-1.5">📦</div>
-            <div class="text-sm font-semibold">Пока нет заказов</div>
-            <p class="text-xs mt-1" style="color: var(--tg-hint);">Ваши оформленные заказы появятся здесь</p>
-          </div>
-        `;
-        return;
-      }
-
-      historyEl.innerHTML = state.orders.map(order => `
-        <div class="surface-card rounded-2xl p-3.5">
-          <div class="flex items-center justify-between mb-1.5">
-            <div class="font-bold text-sm">Заказ #${order.id}</div>
-            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500">${order.status}</span>
-          </div>
-          <div class="text-[11px] mb-2" style="color: var(--tg-hint);">${order.date} · ${order.method}</div>
-          <div class="text-xs space-y-0.5 mb-2">
-            ${order.items.map(i => `<div class="flex justify-between"><span>${i.emoji} ${i.name} × ${i.qty}</span><span style="color: var(--tg-hint);">${i.price * i.qty} ₽</span></div>`).join('')}
-          </div>
-          ${order.comment ? `<div class="text-[11px] italic mb-2 px-2.5 py-1.5 rounded-xl" style="background-color: var(--tg-secondary-bg); color: var(--tg-hint);">«${order.comment}»</div>` : ''}
-          <div class="border-t pt-2 flex justify-between items-center text-sm" style="border-color: var(--tg-border);">
-            <span class="text-xs text-emerald-500 font-medium">+${order.bonusEarned} баллов</span>
-            <span class="font-extrabold">${order.total} ₽</span>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    function declOfNum(number, titles) {
-      const cases = [2, 0, 1, 1, 1, 2];
-      return titles[(number % 100 > 4 && number % 100 < 20) ? 2 : cases[(number % 10 < 5) ? number % 10 : 5]];
-    }
-
-    /* =====================================================================
-       9. УВЕДОМЛЕНИЯ (TOAST)
-       ===================================================================== */
-    let toastTimer = null;
-    function showToast(title, message) {
-      document.getElementById('toast-title').textContent = title;
-      document.getElementById('toast-message').textContent = message;
-      const toast = document.getElementById('toast');
-      toast.classList.add('show');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
-    }
-
-    /* =====================================================================
-       ЗАПУСК ПРИЛОЖЕНИЯ
-       ===================================================================== */
-    window.addEventListener('DOMContentLoaded', () => {
-      initTelegramAndTheme();
-      renderCategories();
-      renderProducts();
-      updateCartBadge();
-      renderProfile();
-      // Выделяем активную вкладку
-      document.getElementById('nav-menu').style.color = 'var(--tg-link)';
-      document.getElementById('nav-cart').style.color = 'var(--tg-hint)';
-      document.getElementById('nav-profile').style.color = 'var(--tg-hint)';
-    });
-  </script>
+  try{
+    me=await api('/me');
+    select.value=me.id;
+    await refresh()
+  }catch{
+    await login(u[0].id)
+  }
+})().catch(e=>{
+  app.textContent=e.message
+});
+</script>
 </body>
-</html>
+</html>`;
+
+const page=html.replace(
+  '<script>',
+  '<script type="application/json" id="section-data">'+
+  JSON.stringify(sections)+
+  '</script><script>'
+);
+
+const err=(status,message)=>
+  Object.assign(new Error(message),{status});
+
+async function readBody(req){
+  if(!req.headers['content-type']?.includes('application/json')){
+    throw err(415,'Требуется JSON');
+  }
+
+  let body='';
+
+  for await(const chunk of req){
+    body+=chunk;
+
+    if(body.length>16384){
+      throw err(413,'Запрос слишком большой')
+    }
+  }
+
+  try{
+    return JSON.parse(body)
+  }catch{
+    throw err(400,'Некорректный JSON')
+  }
+}
+
+function json(res,status,value,headers={}){
+  res.writeHead(status,{
+    'Content-Type':'application/json; charset=utf-8',
+    'Cache-Control':'no-store',
+    ...headers
+  });
+
+  res.end(JSON.stringify(value));
+}
+
+const server=http.createServer(async(req,res)=>{
+  try{
+    const {pathname:path}=new URL(req.url,'http://localhost');
+    const method=req.method;
+
+    const session=req.headers.cookie?.match(
+      /(?:^|;\s*)sid=([^;]+)/
+    )?.[1];
+
+    res.setHeader('X-Content-Type-Options','nosniff');
+
+    if(path==='/'&&method==='GET'){
+      res.writeHead(200,{
+        'Content-Type':'text/html; charset=utf-8',
+        'Cache-Control':'no-store'
+      });
+
+      return res.end(page);
+    }
+
+    if(path==='/api/users'&&method==='GET'){
+      return json(res,200,users);
+    }
+
+    if(path==='/api/session'&&method==='POST'){
+      const b=await readBody(req);
+      const u=getUser(b.userId);
+
+      if(!u)throw err(400,'Неизвестный профиль');
+
+      const sid=randomUUID();
+
+      sessions.delete(session);
+      sessions.set(sid,u.id);
+
+      return json(res,200,u,{
+        'Set-Cookie':'sid='+sid+'; HttpOnly; SameSite=Strict; Path=/'
+      });
+    }
+
+    const u=getUser(sessions.get(session));
+
+    if(!u)throw err(401,'Выбери профиль');
+
+    if(path==='/api/me'&&method==='GET'){
+      return json(res,200,u);
+    }
+
+    if(path==='/api/clubs'&&method==='GET'){
+      const list=u.role==='owner'?
+        clubs.filter(c=>c.owner===u.id):
+        access.filter(a=>a.userId===u.id).map(a=>({
+          ...getClub(a.clubId),
+          until:a.until,
+          active:active(a)
+        }));
+
+      return json(res,200,list);
+    }
+
+    if(path==='/api/platform'&&method==='GET'){
+      if(u.role!=='platform'){
+        throw err(403,'Недостаточно прав');
+      }
+
+      return json(res,200,clubs.map(c=>({
+        name:c.name,
+        members:access.filter(a=>a.clubId===c.id&&active(a)).length
+      })));
+    }
+
+    const match=path.match(
+      /^\/api\/clubs\/([a-z]+)(?:\/([^/]+))?(?:\/([^/]+))?$/
+    );
+
+    if(!match)throw err(404,'Маршрут не найден');
+
+    const [,id,area,item]=match;
+    const c=getClub(id);
+
+    if(!c)throw err(404,'Клуб не найден');
+
+    if(['admin','posts','publish','grant'].includes(area)){
+      if(u.role!=='owner'||c.owner!==u.id){
+        throw err(403,'Нет прав владельца');
+      }
+
+      if(area==='admin'&&method==='GET'){
+        return json(res,200,{
+          club:c,
+          posts:posts.filter(p=>p.clubId===id),
+          members:access.filter(a=>a.clubId===id).map(a=>({
+            ...a,
+            name:getUser(a.userId).name,
+            active:active(a)
+          }))
+        });
+      }
+
+      if(area==='posts'&&method==='POST'){
+        const b=await readBody(req);
+
+        if(
+          !['info','market','analysis'].includes(b.type)||
+          !c.sections.includes(b.type)||
+          !['draft','published'].includes(b.status)||
+          typeof b.title!=='string'||
+          typeof b.body!=='string'||
+          !b.title.trim()||
+          !b.body.trim()||
+          b.title.length>150||
+          b.body.length>4000
+        ){
+          throw err(400,'Заполни поля публикации');
+        }
+
+        const p={
+          id:randomUUID(),
+          clubId:id,
+          type:b.type,
+          title:b.title.trim(),
+          body:b.body.trim(),
+          status:b.status
+        };
+
+        posts.unshift(p);
+
+        audit.push({
+          actor:u.id,
+          club:id,
+          action:'post.create'
+        });
+
+        return json(res,201,p);
+      }
+
+      if(area==='publish'&&method==='POST'){
+        const p=posts.find(p=>p.id===item&&p.clubId===id);
+
+        if(!p)throw err(404,'Публикация не найдена');
+
+        if(p.status!=='published'){
+          p.status='published';
+
+          audit.push({
+            actor:u.id,
+            club:id,
+            action:'post.publish'
+          });
+        }
+
+        return json(res,200,p);
+      }
+
+      if(area==='grant'&&method==='POST'){
+        const a=access.find(a=>
+          a.clubId===id&&a.userId===item
+        );
+
+        if(!a)throw err(404,'Членство не найдено');
+
+        a.until=Math.max(Date.now(),a.until)+30*day;
+
+        audit.push({
+          actor:u.id,
+          club:id,
+          action:'demo.grant'
+        });
+
+        return json(res,200,a);
+      }
+
+      throw err(404,'Маршрут не найден');
+    }
+
+    if(!active(access.find(a=>
+      a.clubId===id&&a.userId===u.id
+    ))){
+      throw err(403,'Нет доступа');
+    }
+
+    const key=u.id+':'+id+':';
+
+    if(!area&&method==='GET'){
+      return json(res,200,{
+        club:c,
+        posts:posts.filter(p=>
+          p.clubId===id&&p.status==='published'
+        ),
+        lessons:lessons.filter(l=>l.clubId===id).map(l=>({
+          ...l,
+          done:progress.has(key+l.id)
+        })),
+        checklist:['rules','lesson','intro'].filter(s=>
+          checklist.has(key+s)
+        ),
+        reminder:reminders.has(key+'event')
+      });
+    }
+
+    if(
+      area==='step'&&method==='POST'&&
+      ['rules','lesson','intro'].includes(item)
+    ){
+      const k=key+item;
+
+      if(checklist.has(k)){
+        checklist.delete(k)
+      }else{
+        checklist.add(k)
+      }
+
+      return json(res,200,{ok:true});
+    }
+
+    if(
+      area==='lesson'&&method==='POST'&&
+      lessons.some(l=>l.id===item&&l.clubId===id)
+    ){
+      progress.add(key+item);
+      return json(res,200,{ok:true});
+    }
+
+    if(
+      area==='remind'&&method==='POST'&&
+      c.sections.includes('events')
+    ){
+      reminders.add(key+'event');
+      return json(res,200,{ok:true});
+    }
+
+    if(area==='chat'&&c.sections.includes('chat')){
+      if(method==='GET'){
+        return json(res,200,messages.filter(m=>m.clubId===id));
+      }
+
+      if(method==='POST'){
+        const b=await readBody(req);
+
+        if(
+          typeof b.text!=='string'||
+          !b.text.trim()||
+          b.text.length>1000
+        ){
+          throw err(400,'Некорректное сообщение');
+        }
+
+        const m={
+          id:randomUUID(),
+          clubId:id,
+          name:u.name,
+          text:b.text.trim()
+        };
+
+        messages.push(m);
+
+        return json(res,201,m);
+      }
+    }
+
+    throw err(404,'Маршрут не найден');
+
+  }catch(e){
+    json(res,e.status||500,{
+      error:e.status?e.message:'Ошибка сервера'
+    })
+  }
+});
+
+server.listen(
+  Number(process.env.PORT||3000),
+  '127.0.0.1',
+  ()=>console.log(
+    'CONTINENTAL: http://127.0.0.1:'+server.address().port
+  )
+);
