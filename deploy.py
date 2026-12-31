@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+import uuid
 from pathlib import Path, PurePosixPath
 
 DOMAIN = "https://continental-app.duckdns.org/"
@@ -57,6 +58,28 @@ SCHEMA = {
     "ct_general_meta":"mid edited pinned",
     "ct_general_mutes":"uid until",
 }
+
+# Legacy schema reported by the live server, without any row contents.
+# The first two have records and a verified mapping. All other legacy tables
+# currently have no records. Refuse silently ignoring them if that changes.
+LEGACY = {
+    "channel_votes": "club post uid vote",
+    "test_subscriptions": "uid club created expires amount",
+    "channel_settings": "club reactions",
+    "chat_edits": "mid edited",
+    "chat_mutes": "uid until",
+    "chat_pins": "mid",
+    "club_chat_mutes": "club uid until",
+    "club_chat_pins": "club mid",
+    "club_message_meta": "club mid reply edited",
+    "club_messages": "id club uid name body created",
+    "club_reactions": "club mid uid emoji",
+}
+MIGRATED = {"channel_votes", "test_subscriptions"}
+MIGRATION_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS ct_votes(club TEXT NOT NULL,post TEXT NOT NULL,uid TEXT NOT NULL,vote INTEGER NOT NULL,PRIMARY KEY(club,post,uid))",
+    "CREATE TABLE IF NOT EXISTS ct_test_orders(id TEXT PRIMARY KEY,club TEXT NOT NULL,uid TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,mode TEXT NOT NULL)",
+)
 
 class Blocked(Exception):
     pass
@@ -173,6 +196,52 @@ def discover():
             db = (path/Path(env.get("DB","./clubs.sqlite"))).resolve()
             yield path, db, env, [str((Path("/proc")/str(item["pid"])/"exe").resolve(strict=True))], ["pm2","stop",str(item["pm_id"])], ["pm2","restart",str(item["pm_id"])]
 
+def legacy_plan(con, tables):
+    """Create a lossless plan for the currently populated old tables.
+    Never recalculate subscription entitlement from history or credit sales."""
+    votes, orders = {}, {}
+    def ident(v):
+        migrate_required(isinstance(v,(str,int)) and not isinstance(v,bool) and 0<len(str(v))<=256,
+                         "Несовместимый идентификатор в старых записях.")
+        return str(v)
+    def uid(v):
+        value=ident(v)
+        migrate_required(value.isascii() and value.isdigit(), "Неизвестный формат Telegram ID в базе.")
+        return value
+    def timestamp(v):
+        if isinstance(v,str) and v.isascii() and v.isdigit() and len(v)<=16:
+            v=int(v)
+        migrate_required(type(v) is int and 0<=v<=9007199254740991, "Неизвестный формат времени подписки.")
+        return v
+    if "channel_votes" in tables:
+        for club,post,user,vote in con.execute("SELECT club,post,uid,vote FROM channel_votes"):
+            k=(ident(club),ident(post),uid(user))
+            if isinstance(vote,str) and vote in ("-1","0","1"):
+                vote=int(vote)
+            migrate_required(type(vote) is int and vote in (-1,0,1), "Неизвестный формат реакции.")
+            migrate_required(k not in votes, "В старых реакциях есть повторяющиеся записи.")
+            votes[k]=vote
+    if "test_subscriptions" in tables:
+        for user,club,created,expires in con.execute("SELECT uid,club,created,expires FROM test_subscriptions"):
+            user,club,created,expires=uid(user),ident(club),timestamp(created),timestamp(expires)
+            migrate_required(expires>=created,"Неизвестный период тестовой подписки.")
+            # Deterministic and retry-safe ID. Amount intentionally remains in
+            # the original table and is never used as a payment or to grant access.
+            ref=str(uuid.uuid5(uuid.NAMESPACE_URL,json.dumps(["continental-legacy-test",user,club,created,expires],separators=(",",":"))))
+            row=(club,user,created,expires,"test")
+            migrate_required(ref not in orders,"В истории тестовых подписок есть повторяющиеся записи.")
+            orders[ref]=row
+            migrate_required(not con.execute("SELECT 1 FROM sales WHERE ref=?",(ref,)).fetchone(),"Конфликт идентификатора тестовой записи с продажей.")
+    if "ct_votes" in tables:
+        for k,v in votes.items():
+            prior=con.execute("SELECT vote FROM ct_votes WHERE club=? AND post=? AND uid=?",k).fetchone()
+            migrate_required(prior is None or prior==(v,), "Конфликт исторической реакции с новой.")
+    if "ct_test_orders" in tables:
+        for k,v in orders.items():
+            prior=con.execute("SELECT club,uid,created,expires,mode FROM ct_test_orders WHERE id=?",(k,)).fetchone()
+            migrate_required(prior is None or prior==v, "Конфликт исторической тестовой подписки с новой.")
+    return votes,orders
+
 def inspect_database(db):
     require(db.is_file(), "Не найден используемый файл SQLite.")
     with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=20) as con:
@@ -187,14 +256,14 @@ def inspect_database(db):
         report()
         required = {k for k in SCHEMA if not k.startswith("ct_")}
         migrate_required(required <= tables, "Отсутствуют базовые таблицы: " + ", ".join(sorted(required-tables)))
-        for name in sorted(tables & SCHEMA.keys()):
+        for name in sorted(tables & (SCHEMA.keys() | LEGACY.keys())):
             cols = [v[1] for v in con.execute("PRAGMA table_info(" + json.dumps(name) + ")")]
-            expected = set(SCHEMA[name].split())
+            expected = set((SCHEMA.get(name) or LEGACY[name]).split())
             extras = set(cols)-expected
             allowed = {"wallet"} if name=="withdrawals" else {"id"} if name=="audit" else set()
             migrate_required(expected<=set(cols) and extras<=allowed, "Другая схема таблицы " + name + ": " + ", ".join(cols))
         unknown = []
-        for name in sorted(tables - SCHEMA.keys()):
+        for name in sorted(tables - SCHEMA.keys() - MIGRATED):
             quoted = '"' + name.replace('"','""') + '"'
             if con.execute("SELECT 1 FROM " + quoted + " LIMIT 1").fetchone():
                 unknown.append(name)
@@ -206,7 +275,30 @@ def inspect_database(db):
             migrate_required(not c.get("chat"), "В клубе хранится старый встроенный чат, нужна миграция.")
         for (row,) in con.execute("SELECT state FROM users"):
             require(isinstance(json.loads(row),dict), "Найден несовместимый профиль.")
+        legacy_plan(con,tables)
         return {k: con.execute("SELECT count(*) FROM " + k).fetchone()[0] for k in ("people","clubs","files","sales","withdrawals")}
+
+def migrate_legacy(db):
+    """Only inserts into new feature tables; keep the entire old DB intact.
+    One SQLite transaction, idempotent on a retry after failed health check.
+    Called while the matched service is stopped, after a verified backup."""
+    with sqlite3.connect(db,timeout=30) as con:
+        con.execute("BEGIN IMMEDIATE")
+        tables={r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        votes,orders=legacy_plan(con,tables)
+        for statement in MIGRATION_SCHEMA:
+            con.execute(statement)
+        for k,v in votes.items():
+            if not con.execute("SELECT 1 FROM ct_votes WHERE club=? AND post=? AND uid=?",k).fetchone():
+                con.execute("INSERT INTO ct_votes(club,post,uid,vote) VALUES(?,?,?,?)",(*k,v))
+            require(con.execute("SELECT vote FROM ct_votes WHERE club=? AND post=? AND uid=?",k).fetchone()==(v,),"Не удалось перенести реакцию.")
+        for k,v in orders.items():
+            if not con.execute("SELECT 1 FROM ct_test_orders WHERE id=?",(k,)).fetchone():
+                con.execute("INSERT INTO ct_test_orders(id,club,uid,created,expires,mode) VALUES(?,?,?,?,?,?)",(k,*v))
+            require(con.execute("SELECT club,uid,created,expires,mode FROM ct_test_orders WHERE id=?",(k,)).fetchone()==v,"Не удалось перенести историю подписки.")
+        require(con.execute("PRAGMA quick_check").fetchone()==("ok",),"Миграция не прошла проверку SQLite.")
+    print(f"МИГРАЦИЯ: реакции={len(votes)}, тестовые подписки={len(orders)}. Старые записи сохранены, оплаты и доступ не изменены.",flush=True)
+
 
 def backup_database(db, dst):
     with sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True,timeout=30) as source, sqlite3.connect(dst) as target:
@@ -289,6 +381,7 @@ def main():
                 "Исходники изменились во время проверки.")
         inspect_database(db)
         backup_database(db,backup/"database.sqlite")
+        migrate_legacy(db)
         changed=True
         template=path/"app.js"
         for name,raw in new.items():
@@ -307,7 +400,7 @@ def main():
                     put(p,raw,path/"app.js")
         if stop_attempted:
             run(start,required=False)
-            print("Исходный код восстановлен. База не заменялась.",flush=True)
+            print("Исходный код восстановлен. Старые таблицы базы не заменялись; резервная копия сохранена.",flush=True)
             if not health(live,tries=3):
                 print("Проверка старой версии не прошла; проверь статус сервиса.",flush=True)
         raise
