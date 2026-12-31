@@ -2,7 +2,7 @@ import {createServer} from 'node:http'
 import {createHmac,timingSafeEqual} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
-import {apply,check} from './model.js'
+import {apply,check,club,day} from './model.js'
 
 const {BOT_TOKEN,ADMIN_ID,PORT=8080,DB='./clubs.sqlite'}=process.env
 if(!BOT_TOKEN||!/^\d+$/.test(ADMIN_ID||''))throw Error('Configure BOT_TOKEN and ADMIN_ID')
@@ -14,6 +14,7 @@ db.exec(`PRAGMA journal_mode=WAL;
 const mac=(key,value)=>createHmac('sha256',key).update(value).digest()
 const secret=mac('WebAppData',BOT_TOKEN)
 function auth(init){
+ check(typeof init==='string'&&init.length<16000,'Открой приложение через Telegram')
  const data=new URLSearchParams(init), hash=data.get('hash')||''
  data.delete('hash');data.sort()
  const message=[...data].map(([k,v])=>k+'='+v).join('\n')
@@ -22,45 +23,198 @@ function auth(init){
  check(age>=-60&&age<3600,'Открой приложение заново в Telegram')
  const u=JSON.parse(data.get('user')),id=String(u.id)
  check(/^\d+$/.test(id))
- return {id,name:String(u.first_name),admin:id===ADMIN_ID}
+ return {id,name:String(u.first_name),username:u.username||""}
+
 }
-const getClubs=()=>db.prepare('SELECT data FROM clubs ORDER BY rowid DESC').all().map(x=>JSON.parse(x.data))
-const member=(u,c)=>u.admin||c.members[u.id]>Date.now()
-const editor=(u,c)=>u.admin||u.id===c.owner
-const sessions=new Map()
-setInterval(()=>{for(const [k,v] of sessions)if(v.exp<Date.now())sessions.delete(k)},60000).unref()
-function update(user,a){
- user.state=JSON.parse(db.prepare('SELECT state FROM users WHERE id=?').get(user.id)?.state||'{}')
- const clubs=getClubs()
- if(a){
-  for(const [k,v] of Object.entries(a))if(k!=='file'&&k!=='draft')check(typeof v==='string'&&v.length<=8000,'Проверь поля формы')
-  db.exec('BEGIN IMMEDIATE')
-  try{
-   if(a.file){
-    const c=clubs.find(x=>x.id===a.club)
-    check(a.op==='post'&&c&&editor(user,c)&&member(user,c))
-    const raw=a.file.url.split(',')[1]
-    check(typeof raw==='string'&&raw.length<=41943040,'Файл слишком большой')
-    const type=/^(image\/(png|jpeg|webp|gif)|audio\/(mpeg|ogg|wav|mp4|webm)|video\/(mp4|webm))$/.test(a.file.type)?a.file.type:'application/octet-stream'
-    const id=crypto.randomUUID()
-    db.prepare('INSERT INTO files VALUES(?,?,?,?)').run(id,c.id,type,Buffer.from(raw,'base64'))
-    a.file={type,url:'/file/'+id}
-   }
-   apply(clubs,user,a)
-   db.prepare('INSERT OR REPLACE INTO users VALUES(?,?)').run(user.id,JSON.stringify(user.state))
-   const changed=a.op==='create'?clubs[0]:clubs.find(x=>x.id===a.club)
-   if(changed){
-    db.prepare('INSERT INTO clubs VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(changed.id,JSON.stringify(changed))
-    if(['post','delete'].includes(a.op)){
-     for(let {id} of db.prepare('SELECT id FROM files WHERE club=?').all(changed.id))
-      if(!changed.posts.some(x=>x.file?.url==='/file/'+id))db.prepare('DELETE FROM files WHERE id=?').run(id)
-    }
-   }
-   db.exec('COMMIT')
-  }catch(err){db.exec('ROLLBACK');throw err}
+import {scryptSync} from 'node:crypto'
+db.exec(`CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY,name TEXT,handle TEXT,joined INTEGER,ads INTEGER,changed INTEGER);
+CREATE TABLE IF NOT EXISTS forms(id TEXT PRIMARY KEY,data TEXT);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,uid TEXT,name TEXT,body TEXT,created INTEGER);
+CREATE TABLE IF NOT EXISTS previews(uid TEXT,author TEXT,expires INTEGER,PRIMARY KEY(uid,author));
+CREATE TABLE IF NOT EXISTS sales(ref TEXT PRIMARY KEY,author TEXT,uid TEXT,gross INTEGER,net INTEGER,paid INTEGER,created INTEGER);
+CREATE TABLE IF NOT EXISTS withdrawals(id TEXT PRIMARY KEY,author TEXT,amount INTEGER,status TEXT,created INTEGER,ref TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,fee INTEGER,percent INTEGER);
+INSERT OR IGNORE INTO config VALUES(1,0,0);
+CREATE TABLE IF NOT EXISTS audit(uid TEXT,action TEXT,target TEXT,created INTEGER);`)
+const run=(q,...p)=>db.prepare(q).run(...p),one=(q,...p)=>db.prepare(q).get(...p),all=(q,...p)=>db.prepare(q).all(...p)
+const now=()=>Date.now(),id=()=>crypto.randomUUID()
+const staff=new Map(),failed=new Map(),onAir=new Map(),sessions=new Map()
+const allClubs=()=>all('SELECT data FROM clubs').map(x=>JSON.parse(x.data)).filter(x=>x.v===3)
+const saveClub=c=>run('INSERT OR REPLACE INTO clubs VALUES(?,?)',c.id,JSON.stringify(c))
+const formFor=u=>JSON.parse(one('SELECT data FROM forms WHERE id=?',u)?.data||'null')
+const saveForm=f=>run('INSERT OR REPLACE INTO forms VALUES(?,?)',f.id,JSON.stringify(f))
+const roleFor=u=>u===ADMIN_ID?'admin':(process.env.SUPPORT_IDS||'').split(',').includes(u)?'support':''
+const active=(u,c)=>c&&c.visible&&(u===c.owner||c.members[u]>now())
+const money=(n,min=0,max=100000000)=>{check(/^\d+$/.test(String(n))&&+n>=min&&+n<=max,'Проверь сумму');return +n}
+const txt=(v,n=120,min=1)=>{check(typeof v==='string'&&v.trim().length>=min&&v.trim().length<=n,'Проверь длину текста');return v.trim()}
+const url=v=>{if(!v)return '';const x=new URL(txt(v,1500));check(x.protocol==='https:'&&!x.username&&!x.password,'Нужна HTTPS-ссылка');return x.href}
+const cfg=()=>one('SELECT fee,percent FROM config')
+const balance=u=>one(`SELECT COALESCE((SELECT SUM(net) FROM sales WHERE author=? AND paid=1),0)-
+ COALESCE((SELECT SUM(amount) FROM withdrawals WHERE author=? AND status!='rejected'),0) AS available`,u,u).available
+function unlock(u,password){
+ const role=roleFor(u),hash=process.env[role.toUpperCase()+'_HASH']||''
+ const [salt,expected]=hash.split(':')
+ check(role&&salt&&/^[0-9a-f]{64}$/.test(expected),'Вход сотрудников не настроен')
+ const f=failed.get(u)||{tries:0,until:0}
+ if(now()>=f.until){f.tries=0;f.until=now()+600000}
+ check(f.tries<5,'Повтори через 10 минут')
+ f.tries++;failed.set(u,f)
+ check(timingSafeEqual(scryptSync(txt(password,200),salt,32),Buffer.from(expected,'hex')),'Неверный пароль')
+ failed.delete(u)
+ const ticket=id()
+ staff.set(ticket,{u,until:now()+900000});return ticket
+}
+function chatValue(s){
+ const value=txt(s,800).normalize('NFKC').replace(/\p{Cf}/gu,'')
+ const compact=value.toLowerCase().replace(/[。．｡․]/g,'.').replace(/\s+\.\s*/g,'.').replace(/\.\s+(?=(?:com|net|org|me|io|ru|ua|app|club|info|xyz|рф)\b)/g,'.')
+ check(value.trim()&&!/(?:https?|ftp|tg:|www\.|@|:\/\/|[\p{L}\d-]+(?:\.|\[dot\]|\(dot\))[\p{L}]{2,}|(?:\d+\.){3}\d+)/u.test(compact),'В чате разрешён только текст без ссылок и упоминаний')
+ return value
+}
+const chats=()=>all('SELECT id,name,body,created FROM messages ORDER BY id DESC LIMIT 100').reverse()
+const liveFor=c=>{const x=onAir.get(c.id);return c.visible&&x&&x.until>now()?x:null}
+setInterval(()=>{
+ for(const m of [staff,onAir,sessions,failed])for(const [k,v] of m)if(v.until<=now())m.delete(k)
+},15000).unref()
+function operate(user,a={},ticket=''){
+ const u=user.id,role=roleFor(u),lock=staff.get(ticket)
+ const access=lock?.u===u&&lock.until>now()?role:''
+ const admin=access==='admin',support=admin||access==='support'
+ const op=a.op||'load'
+ const person=one('SELECT * FROM people WHERE id=?',u)
+ if(!person&&op==='load')return {registration:true,name:user.name}
+ if(!person){
+  check(op==='register'&&a.terms===true,'Сначала зарегистрируйся через Telegram')
+  run('INSERT INTO people VALUES(?,?,?,?,?,?)',u,user.name,user.username,now(),a.ads===true?1:0,now())
  }
- return {user,clubs:clubs.filter(x=>member(user,x)).map(x=>editor(user,x)?x:{...x,members:{[user.id]:x.members[user.id]},posts:x.posts.filter(p=>!p.draft)})}
+ if(op==='unlock')return {ticket:unlock(u,a.password)}
+ if(op==='logout'){staff.delete(ticket);return {locked:true}}
+ if(op==='messages')return {messages:chats()}
+ if(op==='chat'){
+  check(Object.keys(a).every(k=>['op','body'].includes(k)),'Вложения запрещены')
+  const last=one('SELECT created FROM messages WHERE uid=? ORDER BY id DESC LIMIT 1',u)
+  check(!last||now()-last.created>=1500,'Подожди пару секунд')
+  run('INSERT INTO messages(uid,name,body,created) VALUES(?,?,?,?)',u,user.name,chatValue(a.body),now())
+  run('DELETE FROM messages WHERE id <= (SELECT MAX(id)-3000 FROM messages)')
+  return {messages:chats()}
+ }
+ if(op==='hideMessage'){
+  check(support);run('DELETE FROM messages WHERE id=?',a.id)
+  run('INSERT INTO audit VALUES(?,?,?,?)',u,op,String(a.id),now());return {messages:chats()}
+ }
+ if(op==='staff'){
+  check(support,'Войди по паролю повторно')
+  const tasks=all('SELECT data FROM forms').map(x=>JSON.parse(x.data))
+  return {access,messages:chats(),tasks:admin?tasks:tasks.map(({name,status})=>({name,status})),
+   people:admin?all('SELECT * FROM people ORDER BY joined DESC'):[],
+   withdrawals:admin?all('SELECT * FROM withdrawals ORDER BY created DESC'):[],config:cfg()}
+ }
+ const clubs=allClubs(),mine=clubs.find(x=>x.owner===u)
+ const c=clubs.find(x=>x.id===a.club),f=formFor(u)
+ user.state=JSON.parse(one('SELECT state FROM users WHERE id=?',u)?.state||'{}')
+ if(op==='watch'||op==='segment'){
+  const live=c&&liveFor(c);check(live,'Эфир завершён')
+  const sub=active(u,c)
+  if(live.url){check(sub,'Внешние трансляции доступны только подписчикам');return {url:live.url}}
+  if(!live.parts.length)return {waiting:true}
+  if(op==='watch'&&!sub)run('INSERT OR IGNORE INTO previews VALUES(?,?,?)',u,c.owner,now()+300000)
+  const expires=sub?null:one('SELECT expires FROM previews WHERE uid=? AND author=?',u,c.owner)?.expires
+  if(!sub&&!(expires>now()))return {locked:true}
+  const seg=live.parts.find(p=>p.seq>Number(a.seq||0))
+  return {remain:sub?null:expires-now(),seg:op==='segment'?seg:undefined}
+ }
+ if(op==='push'){
+  const live=c&&liveFor(c)
+  check(live&&c.owner===u&&a.stream===live.id&&!live.url)
+  check(/^data:video\/(webm|mp4)(;codecs=[\w., -]+)?;base64,[a-zA-Z0-9+/=]+$/i.test(txt(a.data,1800000)),'Неподдерживаемое видео')
+  live.parts.push({seq:++live.seq,data:a.data})
+  live.parts=live.parts.slice(-3);live.until=now()+25000
+  return {ok:true}
+ }
+
+ if(op==='register'||op==='consent'){
+  run('UPDATE people SET ads=?,changed=? WHERE id=?',a.ads===true?1:0,now(),u)
+ }else if(op==='apply'){
+  check(!mine&&f?.status!=='pending','Заявка уже отправлена')
+  const name=txt(a.name,48,2),about=txt(a.about,800,20),sample=txt(a.sample,3000,30),plan=txt(a.plan,1500,20)
+  check(!a.support||/^\w{5,32}$/.test(a.support),'Проверь имя поддержки')
+  saveForm({id:u,name,about,sample,plan,price:money(a.price,1),support:a.support||'',status:'pending',version:id(),created:now(),checks:[false,false,false]})
+ }else if(['review','grant','rates','settle','suspend'].includes(op)){
+  check(admin,'Нужен вход администратора')
+  if(op==='review'){
+   const q=formFor(a.author)
+   check(q&&q.status==='pending'&&q.version===a.version,'Заявка уже изменилась')
+   check(Array.isArray(a.checks)&&a.checks.length===3&&a.checks.every(v=>typeof v==='boolean'))
+   q.checks=a.checks;q.note=txt(a.note||'',1000,0)
+   check(['pending','approved','returned'].includes(a.status))
+   if(a.status==='approved'){
+    check(a.checks.every(Boolean)&&!clubs.some(x=>x.owner===q.id),'Проверь все задания')
+    const created={...club(q.name,q.id),v:3,visible:true,about:q.about,price:q.price,support:q.support}
+    saveClub(created);clubs.push(created)
+   }
+   if(a.status==='returned')check(q.note,'Укажи, что исправить')
+   q.status=a.status;q.version=id();saveForm(q)
+  }
+  if(op==='suspend'){
+   const x=clubs.find(x=>x.owner===a.author);check(x)
+   x.visible=!x.visible;saveClub(x);onAir.delete(x.id)
+   const q=formFor(x.owner);q.status=x.visible?'approved':'suspended';saveForm(q)
+  }
+  if(op==='grant'){
+   check(c?.visible&&one('SELECT id FROM people WHERE id=?',a.uid)&&a.uid!==c.owner,'Проверь ID зарегистрированного участника')
+   c.members[a.uid]=Math.max(now(),c.members[a.uid]||0)+30*day;saveClub(c)
+  }
+  if(op==='rates')run('UPDATE config SET fee=?,percent=? WHERE id=1',money(a.fee),money(a.percent,0,100))
+  if(op==='settle'){
+   check(['paid','rejected'].includes(a.status))
+   const ref=a.status==='paid'?txt(a.ref,120,4):null
+   check(run("UPDATE withdrawals SET status=?,ref=? WHERE id=? AND status='pending'",a.status,ref,a.id).changes,'Заявка уже обработана')
+  }
+  run('INSERT INTO audit VALUES(?,?,?,?)',u,op,JSON.stringify({author:a.author,id:a.id,status:a.status,uid:a.uid,club:a.club}),now())
+ }else if(op==='withdraw'){
+  const amount=money(a.amount,1)
+  check(mine&&amount<=balance(u),'Недостаточно доступных средств')
+  run('INSERT INTO withdrawals VALUES(?,?,?,?,?,NULL)',id(),u,amount,'pending',now())
+ }else if(op==='price'){
+  check(mine?.visible);mine.price=money(a.price,1);saveClub(mine)
+ }else if(op==='start'||op==='stop'){
+  check(c?.visible&&c.owner===u)
+  if(op==='start'){
+   check(!liveFor(c),'Сначала заверши текущий эфир')
+   const external=url(a.url)
+   onAir.set(c.id,{title:txt(a.title),url:external,id:id(),seq:0,parts:[],until:now()+(external?6*3600000:25000)})
+  }else onAir.delete(c.id)
+ }else if(op!=='load'){
+  check(active(u,c))
+  check(['post','read','toggle','publish','delete'].includes(op))
+  for(const [k,v] of Object.entries(a))if(k!=='file'&&k!=='draft')check(typeof v==='string'&&v.length<=8000)
+  if(a.file){
+   check(c.owner===u&&op==='post')
+   const raw=a.file.url.split(',')[1]
+   check(typeof raw==='string'&&raw.length<=41943040,'Файл слишком большой')
+   const type=/^(image\/(png|jpeg|webp|gif)|audio\/(mpeg|ogg|wav|mp4|webm)|video\/(mp4|webm))$/.test(a.file.type)?a.file.type:'application/octet-stream'
+   const fid=id()
+   run('INSERT INTO files VALUES(?,?,?,?)',fid,c.id,type,Buffer.from(raw,'base64'))
+   a.file={type,url:'/file/'+fid}
+  }
+  apply(clubs,user,a)
+  run('INSERT OR REPLACE INTO users VALUES(?,?)',u,JSON.stringify(user.state))
+  saveClub(c)
+  if(['post','delete'].includes(op))for(const {id:fid} of all('SELECT id FROM files WHERE club=?',c.id))if(!c.posts.some(x=>x.file?.url==='/file/'+fid))run('DELETE FROM files WHERE id=?',fid)
+ }
+ const directory=clubs.filter(x=>x.visible).map(x=>{
+  const live=liveFor(x),sales=one('SELECT count(*) AS n FROM sales WHERE author=? AND paid=1',x.owner).n
+  return {id:x.id,name:x.name,about:x.about,price:x.price,sales,sub:!!active(u,x),live:live?{title:live.title,external:!!live.url,stream:x.owner===u?live.id:undefined}:null}
+ }).sort((x,y)=>y.sales-x.sales||x.name.localeCompare(y.name,'ru'))
+ return {user:{...user,role,ads:!!one('SELECT ads FROM people WHERE id=?',u).ads},application:formFor(u),directory,
+  config:cfg(),available:balance(u),withdrawals:all('SELECT * FROM withdrawals WHERE author=? ORDER BY created DESC',u),
+  clubs:clubs.filter(x=>active(u,x)).map(x=>x.owner===u?x:{...x,members:{[u]:x.members[u]},posts:x.posts.filter(p=>!p.draft)})}
 }
+function update(u,action,ticket){
+ db.exec('BEGIN IMMEDIATE')
+ try{const result=operate(u,action,ticket);db.exec('COMMIT');return result}
+ catch(err){db.exec('ROLLBACK');throw err}
+}
+
 const assets={'/':'text/html','/style.css':'text/css','/model.js':'text/javascript','/app.js':'text/javascript'}
 createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff')
@@ -69,15 +223,15 @@ createServer(async(req,res)=>{
  try{
   const path=req.url.split('?')[0]
   if(Object.hasOwn(assets,path)){
-   let body=readFileSync(path==='/'?'index.html':path.slice(1),'utf8')
+   let body=readFileSync(path==='/'?'platform.html':path.slice(1),'utf8')
    if(path==='/')body=body.replace('</head>','<meta name="server"><script src="https://telegram.org/js/telegram-web-app.js"></script></head>')
    res.writeHead(200,{'Content-Type':assets[path]+'; charset=utf-8'});return res.end(body)
   }
   if(path==='/health')return res.end('ok')
   if(path.startsWith('/file/')){
    const u=sessions.get(req.headers.cookie?.match(/(?:^|; )sid=([\w-]+)/)?.[1])
-   check(u&&u.exp>Date.now())
-   check(getClubs().some(c=>member(u,c)&&c.posts.some(p=>p.file?.url===path&&(!p.draft||editor(u,c)))))
+   check(u&&u.until>Date.now())
+   check(allClubs().some(c=>active(u.id,c)&&c.posts.some(p=>p.file?.url===path&&(!p.draft||u.id===c.owner))))
    const file=db.prepare('SELECT data,type FROM files WHERE id=?').get(path.slice(6))
    check(file)
    if(file.type==='application/octet-stream')res.setHeader('Content-Disposition','attachment')
@@ -87,10 +241,10 @@ createServer(async(req,res)=>{
   check(path==='/api'&&req.method==='POST'&&req.headers['content-type']==='application/json')
   const chunks=[];let size=0
   for await(const buf of req){size+=buf.length;check(size<43e6,'Слишком большой запрос');chunks.push(buf)}
-  const {init,action}=JSON.parse(Buffer.concat(chunks))
-  const u=auth(init),data=update(u,action)
-  const sid=mac(secret,init).toString('hex')
-  sessions.set(sid,{id:u.id,admin:u.admin,exp:Date.now()+3600000})
+  const {init,action,ticket}=JSON.parse(Buffer.concat(chunks))
+  const u=auth(init),data=update(u,action,ticket)
+  const sid=mac(secret,'session:'+init).toString('hex')
+  sessions.set(sid,{id:u.id,until:Date.now()+3600000})
   res.writeHead(200,{'Content-Type':'application/json','Set-Cookie':'sid='+sid+'; Path=/file/; Secure; HttpOnly; SameSite=None; Max-Age=3600'})
   res.end(JSON.stringify(data))
  }catch(err){
