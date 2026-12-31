@@ -25,7 +25,9 @@ function apply(clubs,user,a){
   check(a.type!=='live'||a.url,'Добавь ссылку на эфир')
   const publishAt=a.publishAt?+new Date(a.publishAt):0
   check(!a.publishAt||Number.isFinite(publishAt)&&publishAt>now,'Выбери будущее время публикации')
-  const item={publishAt,type:a.type,title:a.title,body:a.body,time,url:url(a.url),draft:!!a.draft,date:now,id:p?.id||crypto.randomUUID(),file:a.file||p?.file}
+  const eventId=a.type==='record'?(a.eventId||''):''
+  if(eventId){check(c.posts.some(x=>x.id===eventId&&x.type==='events'&&!x.draft&&(!x.publishAt||x.publishAt<=now)),'Встреча не найдена');check(!c.posts.some(x=>x.eventId===eventId&&x.id!==p?.id),'Запись уже привязана к этой встрече')}
+  const item={publishAt,eventId,type:a.type,title:a.title,body:a.body,time,url:url(a.url),draft:!!a.draft,date:now,id:p?.id||crypto.randomUUID(),file:a.file||p?.file}
   if(a.type==='trade'&&
  [a.symbol,a.entry,a.stop,a.target].some(
   v=>String(v??'').trim()!==''

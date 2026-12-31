@@ -51,7 +51,7 @@ const status='<span class="status"><span>Активна</span></span>'
 function list(){
  return clubs.filter(x=>active(x)&&x.name.toLowerCase().includes(query.toLowerCase().trim())).map(x=>{
  const n=posts(x).filter(p=>Math.max(p.date,p.publishAt||0)>(user.state[x.id]||0)).length
- return nav('club/'+x.id,logo(x)+`<span class="copy"><b>${e(x.name)}</b>${status}<small>Доступ до ${date(x.members[user.id])}</small></span><span class="end">${n?`<span class="count">${n}</span>`:''}${icon('right')}</span>`,'club')
+ return nav('club/'+x.id,logo(x)+`<span class="copy"><b>${e(x.name)}</b>${status}<small>${owner(x)?'Владелец · доступ открыт':'Доступ до '+date(x.members[user.id])}</small></span><span class="end">${n?`<span class="count">${n}</span>`:''}${icon('right')}</span>`,'club')
  }).join('')||empty(query?'Клубы не найдены':'У вас пока нет клубов')
 }
 const academy=['Сформулируй тему клуба и опиши, кому он полезен.','Укажи название клуба и контакт поддержки в заявке.','Подготовь приветствие в разделе «Информация».','Загрузи первый урок и запланируй встречу.','После одобрения проверь, как выглядит клуб, и открой общий чат.']
@@ -67,7 +67,7 @@ function checklist(items,prefix){
  const base=prefix==='academy'?'':c.id
  return progress(count(base+prefix,5),5)+items.map((x,i)=>`<button class="link" data-toggle="${prefix+i}"><span class="copy"><strong>0${i+1}</strong>${x}</span>${user.state[base+prefix+i]?icon('yes','#50ec8e'):icon('no')}</button>`).join('')
 }
-const tiles=(i,j)=>`<div class="grid ${i?'two':''}">`+Object.keys(labels).slice(i,j).map(k=>nav(k,icon(k)+labels[k],'tile').replace('<button',`<button style="--t:${color(k)}"`)).join('')+'</div>'
+const tiles=(i,j)=>`<div class="grid ${i?'two':''}">`+Object.keys(labels).slice(i,j).map(k=>nav(k==='chat'?'clubchat':k,icon(k)+labels[k],'tile').replace('<button',`<button style="--t:${color(k)}"`)).join('')+'</div>'
 function calendar(){
  const now=new Date(),m=new Date()
  m.setDate(now.getDate()-(now.getDay()+6)%7+week*7);m.setHours(0,0,0,0)
@@ -92,7 +92,7 @@ function media(p){
  return link(p.file?.url||p.url,p.file?'Скачать файл':p.type==='live'?'Присоединиться':'Открыть материал')
 }
 function card(p){
- return `<article class="card"><small>${e(c.name)} · ${stamp(p.date)}</small><h3>${e(p.title)}</h3>${p.signal?`<div class="card"><b>${e(p.signal.symbol)} · ${e(p.signal.side)}</b>Вход · ${p.signal.entry}<span class="risk">Стоп · ${p.signal.stop}</span><span class="done">Цель · ${p.signal.target}</span><small>Торговля связана с риском. Решение принимает участник.</small></div>`:''}<p>${e(p.body)}</p>${media(p)}${p.file&&p.url?link(p.url,'Открыть ресурс'):''}${p.type==='learning'?`<button class="action" data-toggle="${p.id}">${user.state[c.id+p.id]?'✓ Урок пройден':'Отметить пройденным'}</button>`:''}${canEdit(c)?nav('edit/'+p.id,'Изменить','blue'):''}${channelVoteButtons(p)}</article>`
+ return `<article class="card"><small>${e(c.name)} · ${stamp(p.date)}${p.eventId?' · Запись встречи':''}</small><h3>${e(p.title)}</h3>${p.signal?`<div class="card"><b>${e(p.signal.symbol)} · ${e(p.signal.side)}</b>Вход · ${p.signal.entry}<span class="risk">Стоп · ${p.signal.stop}</span><span class="done">Цель · ${p.signal.target}</span><small>Торговля связана с риском. Решение принимает участник.</small></div>`:''}<p>${e(p.body)}</p>${media(p)}${p.file&&p.url?link(p.url,'Открыть ресурс'):''}${p.type==='learning'?`<button class="action" data-toggle="${p.id}">${user.state[c.id+p.id]?'✓ Урок пройден':'Отметить пройденным'}</button>`:''}${canEdit(c)?nav('edit/'+p.id,'Изменить','blue'):''}${channelVoteButtons(p)}</article>`
 }
 const feed=l=>
  (c&&owner(c)&&
@@ -120,6 +120,7 @@ function postFields(p){
  ${num('entry','Цена входа')}${num('stop','Стоп-лосс')}${num('target','Тейк-профит')}
  </section>
  <label id="time" ${p.type==='events'?'':'hidden'}>Время встречи на твоём устройстве<input name="time" type="datetime-local" value="${localTime(p.time)}" ${p.type==='events'?'required':''}></label>
+ <label id="record-event" ${p.type==='record'?'':'hidden'}>Встреча из расписания<select name="eventId"><option value="">Без привязки</option>${posts(c).filter(x=>x.type==='events').map(x=>`<option value="${e(x.id)}" ${x.id===p.eventId?'selected':''}>${e(x.title)} · ${stamp(x.time)}</option>`).join('')}</select></label>
  <label>Запланировать публикацию (необязательно)<input type="datetime-local" name="publishAt" value="${p.publishAt>Date.now()?localTime(p.publishAt):''}"></label>
  <label>Ссылка<input type="url" name="url" placeholder="https://…" value="${e(p.url)}"></label>
  <label>Фото, видео, аудио или документ до 30 МБ<input type="file" name="upload"></label>
@@ -160,7 +161,7 @@ function view(){
  case 'info':return `<details class="card"><summary><small class="blue">ЗАКРЕПЛЕНО</small><h3>Добро пожаловать в ${e(c.name)}</h3></summary><p>${e(c.about)}</p></details><h2>О клубе</h2>`+tiles(7,11)+'<h2>Публикации</h2>'+feed(of('info'))
  case 'steps':return checklist(c.steps||steps,'step')+nav('learning','К урокам')
  case 'rules':return (c.rules||rules).map((x,i)=>`<div class="card"><strong>0${i+1}</strong><p>${e(x)}</p></div>`).join('')+nav('support','Поддержка')
- case 'support':return c.support?`<div class="card"><h3>Администратор ${e(c.name)}</h3><p>@${e(c.support)}</p>${link('https://t.me/'+c.support,'Написать в Telegram')}</div>`:nav('clubchat','Задать вопрос в группе')
+ case 'support':{const contact=c.platformSupport||c.support;return contact?`<div class="card"><h3>${c.platformSupport?'Команда CONTINENTAL':'Администратор '+e(c.name)}</h3><p>@${e(contact)}</p>${link('https://t.me/'+contact,'Написать в Telegram')}</div>`:nav('clubchat','Задать вопрос в группе')}
  case 'schedule':return calendar()
  case 'learning':return (of(page).length?progress(of(page).filter(x=>user.state[c.id+x.id]).length,of(page).length):'')+feed(of(page))
  case 'events':{const x=data.directory.find(i=>i.id===c.id);const next=of('events').filter(p=>p.time>Date.now()).sort((a,b)=>a.time-b.time)[0];return '<div id="player" class="stack"></div>'+ (x?.live?`<div class="card"><b class="risk">● LIVE · ${e(x.live.title)}</b>${nav('watch/'+x.id,'Присоединиться')}</div>`:next?`<div class="card"><small>Ближайший эфир · ${stamp(next.time)}</small><b>${e(next.title)}</b>${nav('ics/'+next.id,'Напомнить')}</div>`:'')+nav('schedule',icon('schedule')+'Расписание эфиров')+'<h2>Записи эфиров</h2>'+feed(of('record'))}
@@ -245,6 +246,7 @@ document.oninput=ev=>{
  $('#time').hidden=ev.target.value!=='events'
  $('#signal').hidden=ev.target.value!=='trade'
  $('input[name=time]').required=ev.target.value==='events'
+ $('#record-event').hidden=ev.target.value!=='record'
  }
 }
 const btn=(s,value='')=>`<button class="action primary" value="${value}">${s}</button>`
@@ -355,7 +357,7 @@ function employees(){
  </div>
  <details class="card"><summary>База участников · ${panel.people.length}</summary><p>Согласились на рекламу · ${adsList.length}. Отправка отключена.</p>${panel.people.map(x=>`<p>${e(x.name)} · ${e(x.handle)} · ${x.id}<br><small>${stamp(x.joined)} · ${x.ads?'Согласие':'Без рекламы'}</small></p>`).join('')}</details>
  ${data.directory.length?`<details class="card"><summary>Выдать доступ без оплаты</summary><form data-op="grant"><select name="club">${data.directory.map(x=>`<option value="${x.id}">${e(x.name)}</option>`).join('')}</select>${field('Telegram ID участника','uid')}${btn('Добавить 30 дней')}</form><form data-op="revoke"><select name="club">${data.directory.map(x=>`<option value="${x.id}">${e(x.name)}</option>`).join('')}</select>${field('Telegram ID для закрытия доступа','uid')}${btn('Закрыть доступ')}</form></details>`:''}
- <h2>Ручные выплаты</h2><small>Отметка фиксирует уже выполненный перевод. Приложение не отправляет деньги.</small>
+ <h2>Поддержка клубов</h2><form class="card" data-op="supportRoute"><label>Клуб<select name="club">${data.directory.map(x=>`<option value="${e(x.id)}">${e(x.name)}</option>`).join('')}</select></label>${field('Контакт команды без @ (пусто — вернуть контакт владельца)','handle')}${btn('Сохранить маршрут поддержки')}</form><h2>Ручные выплаты</h2><small>Отметка фиксирует уже выполненный перевод. Приложение не отправляет деньги.</small>
  ${panel.withdrawals.map(w=>`<form class="card" data-op="settle" data-id="${w.id}">Автор ID: ${e(w.author)}
  <h2>${fee(w.amount)}</h2>
  <p>Статус: ${statusName(w.status)}</p>
@@ -830,7 +832,7 @@ document.onsubmit=async ev=>{
   if(a.op==='review')a.checks=tasks.map((_,i)=>!!a['task'+i])
   if(['settle','suspend','grant','revoke'].includes(a.op)&&!confirm('Подтвердить действие?'))return
   if(['price','fee','amount'].some(k=>k in a))for(const k of ['price','fee','amount'])if(k in a)a[k]=Math.round(Number(a[k])*100)
-  if(a.op==='clubRole'){await request(a);await api();render();notify('Роль сохранена');return}
+  if(['clubRole','supportRoute'].includes(a.op)){await request(a);await api();if(page==='staff')await loadPanel();else render();notify('Сохранено');return}
   if(a.op==='register'||a.op==='consent'){a.terms=!!a.terms;a.ads=!!a.ads}
   await api(a);edit=''
   if(page==='staff')return await loadPanel()
@@ -1413,7 +1415,7 @@ document.addEventListener('submit',async ev=>{
   check(!id||previous,'Материал уже удалён')
   const body=d.body.trim(),url=d.url.trim(),title=d.title.trim()
   if(url)check(new URL(url).protocol==='https:','Нужна HTTPS-ссылка')
-  const a={op:'post',id,type,club:c.id,title:title||body.slice(0,80)||file?.name||sections[type],body,url,time:'',draft:ev.submitter?.value==='draft',publishAt:d.publishAt?new Date(d.publishAt).toISOString():''}
+  const a={op:'post',id,type,club:c.id,eventId:type==='record'?d.eventId:'',title:title||body.slice(0,80)||file?.name||c.posts.find(p=>p.id===d.eventId)?.title||sections[type],body,url,time:'',draft:ev.submitter?.value==='draft',publishAt:d.publishAt?new Date(d.publishAt).toISOString():''}
   if(type==='trade'){
    for(const key of ['symbol','side','entry','stop','target'])a[key]=d[key].trim().toUpperCase()
   }

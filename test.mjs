@@ -93,7 +93,7 @@ try{
  while(walletNum){wallet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[Number(walletNum%58n)]+wallet;walletNum/=58n}
  const w=(await call(2,{op:'withdraw',amount:1600,wallet})).withdrawals[0]
  await call(2,{op:'withdraw',amount:1600},400)
- const settle={op:'settle',id:w.id,status:'paid',ref:'test'}
+ const settle={op:'settle',id:w.id,status:'paid',ref:'a'.repeat(64)}
  await call(3,settle,400,sup)
  await staff(settle)
  await staff(settle,400)
@@ -133,10 +133,18 @@ try{
  assert.equal((await call(7)).clubs.length,1)
  assert.equal((await call(7)).clubs[0].id,second)
  assert(!(await call(5)).clubs.some(x=>x.id===second))
- const options={op:'channelSettings',club,name:'Continental Test',about:'Updated explanation for this club',price:1200,support:'test_admin',reactions:'1',steps:'1\n2\n3\n4\n5',rules:'Respect each other',bing:'https://example.org'}
+ const options={op:'channelSettings',club,name:'Continental Test',about:'Updated explanation for this club',price:1200,support:'test_admin',reactions:'1',steps:'1\n2\n3\n4\n5',rules:'Respect each other',bing:'https://bingx.com/'}
  await call(5,options,400)
  await call(2,options)
  assert.equal((await call(5)).clubs[0].name,'Continental Test')
+ await call(5,{op:'supportRoute',club,handle:'platform_admin'},400)
+ await staff({op:'supportRoute',club,handle:'platform_admin'})
+ assert.equal((await call(5)).clubs[0].platformSupport,'platform_admin')
+ await staff({op:'supportRoute',club,handle:''})
+ const scheduled=(await call(2,{op:'post',club,type:'events',title:'Event',body:'agenda',time:new Date(Date.now()+864e5).toISOString()})).clubs[0].posts[0]
+ const archive={op:'post',club,type:'record',eventId:scheduled.id,title:'Replay',body:'recording',url:'https://example.org/replay'}
+ assert.equal((await call(2,archive)).clubs[0].posts[0].eventId,scheduled.id)
+ await call(2,archive,400)
  await call(7,{op:'channelStats',club},400)
  await call(7,{op:'clubChatLoad',club},400)
  await call(7,{op:'post',club,type:'info',title:'Intrusion',body:'x'},400)

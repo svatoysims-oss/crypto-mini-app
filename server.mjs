@@ -88,6 +88,7 @@ function operate(user,a={},ticket=''){
   check(op==='register'&&a.terms===true,'Сначала зарегистрируйся через Telegram')
   run('INSERT INTO people VALUES(?,?,?,?,?,?)',u,user.name,user.username,now(),a.ads===true?1:0,now())
  }
+ if(person&&(person.name!==user.name||person.handle!==user.username))run('UPDATE people SET name=?,handle=? WHERE id=?',user.name,user.username,u)
  if(op==='unlock')return {ticket:unlock(u,a.password)}
  if(op==='logout'){staff.delete(ticket);return {locked:true}}
  if(op==='messages')return {messages:chats()}
@@ -171,7 +172,8 @@ function operate(user,a={},ticket=''){
   if(op==='rates')run('UPDATE config SET fee=?,percent=? WHERE id=1',money(a.fee),money(a.percent,0,100))
   if(op==='settle'){
    check(['paid','rejected'].includes(a.status))
-   const ref=a.status==='paid'?txt(a.ref,120,4):null
+   const ref=a.status==='paid'?txt(a.ref,64,64).toLowerCase():null
+   check(!ref||/^[a-f0-9]{64}$/.test(ref),'Укажи TXID перевода из 64 шестнадцатеричных символов')
    check(run("UPDATE withdrawals SET status=?,ref=? WHERE id=? AND status='pending'",a.status,ref,a.id).changes,'Заявка уже обработана')
   }
   run('INSERT INTO audit VALUES(?,?,?,?)',u,op,JSON.stringify({author:a.author,id:a.id,status:a.status,uid:a.uid,club:a.club}),now())
@@ -189,7 +191,7 @@ function operate(user,a={},ticket=''){
    const external=url(a.url)
    check(external||[...onAir.values()].filter(v=>!v.url&&v.until>now()).length<3,'Все места для встроенных эфиров заняты')
    const eventId=a.eventId||'';check(!eventId||c.posts.some(p=>p.id===eventId&&p.type==='events'&&fx.published(p)),'Встреча не найдена')
-   onAir.set(c.id,{title:txt(a.title),url:external,id:id(),seq:0,parts:[],viewers:new Map(),eventId,until:now()+(external?6*3600000:25000)})
+   onAir.set(c.id,{title:txt(a.title||c.posts.find(p=>p.id===eventId)?.title),url:external,id:id(),seq:0,parts:[],viewers:new Map(),eventId,until:now()+(external?6*3600000:25000)})
   }else onAir.delete(c.id)
  }else if(op!=='load'){
   check(active(u,c))

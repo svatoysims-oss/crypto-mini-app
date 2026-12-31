@@ -72,12 +72,15 @@ export function installFeatures(db,ctx){
    c.name=txt(a.name,48,2);c.about=txt(a.about,2000,20);c.price=money(a.price,1)
    check(!a.support||/^\w{5,32}$/.test(a.support),'Проверь Telegram-контакт')
    c.support=a.support||'';c.reactions=a.reactions!=='0'
-   c.bing=url(a.bing||'')
+   c.bing=url(a.bing||'');if(c.bing)check(/(^|\.)bingx\.com$/i.test(new URL(c.bing).hostname),'Нужна ссылка на BingX')
    if(a.logo){check(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a.logo)&&a.logo.length<=350000,'Логотип до 250 КБ');c.logo=a.logo}
    if(a.clearLogo===true)c.logo=''
    if(typeof a.steps==='string'){const lines=a.steps.split('\n').map(x=>x.trim()).filter(Boolean);check(lines.length===5&&lines.every(x=>x.length<=300),'Нужно 5 шагов');c.steps=lines}
    if(typeof a.rules==='string'){const lines=a.rules.split('\n').map(x=>x.trim()).filter(Boolean);check(lines.length>=1&&lines.length<=12&&lines.every(x=>x.length<=600),'Проверь правила');c.rules=lines}
    saveClub(c);audit(u,op,{club:c.id});return {ok:true}
+  }
+  if(op==='supportRoute'){
+   check(admin&&c?.visible);check(!a.handle||/^\w{5,32}$/.test(a.handle),'Проверь Telegram-контакт');c.platformSupport=a.handle||'';saveClub(c);audit(u,op,{club:c.id,enabled:!!c.platformSupport});return {ok:true}
   }
   if(op==='clubRole'){
    check(own&&active(u,c)&&['editor','moderator','none'].includes(a.role))
