@@ -15,6 +15,7 @@ jobs:
         with:
           node-version: '24'
       - run: node test.mjs
+      - run: node payment-test.mjs
       - run: python3 test-deploy.py
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium

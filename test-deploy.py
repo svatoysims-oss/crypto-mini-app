@@ -200,6 +200,34 @@ def reject_invalid_legacy():
         assert snapshot(db,False)==before
 reject_invalid_legacy()
 
+def exercise_modern_settings():
+    with tempfile.TemporaryDirectory(prefix="ct-modern-") as tmp:
+        _,db=fixture(Path(tmp),legacy=True)
+        d.migrate_legacy(db)
+        # The pilot can have legitimately changed a reaction since migration.
+        with sqlite3.connect(db) as con:
+            con.execute("UPDATE ct_votes SET vote=-1 WHERE uid='6'")
+            c=json.loads(con.execute("SELECT data FROM clubs WHERE id='club'").fetchone()[0])
+            c["visible"]=False
+            con.execute("UPDATE clubs SET data=? WHERE id='club'",(json.dumps(c),))
+            con.execute("UPDATE forms SET data=? WHERE id='5'",(json.dumps({"id":"5","name":"Test","status":"suspended"}),))
+            con.execute("INSERT INTO forms VALUES(?,?)",("8",json.dumps({"id":"8","status":"pending"})))
+            con.execute("INSERT INTO clubs VALUES(?,?)",("pending",json.dumps({"v":3,"id":"pending","owner":"8","visible":False,"members":{},"posts":[]})))
+        d.inspect_database(db,modern=True)
+        wallet="TJRabPrwbZy45sbavfcjinPJC18kjpRTv8"
+        assert d.wallet_valid(wallet)
+        d.configure(db,wallet,True)
+        with sqlite3.connect(db) as con:
+            assert json.loads(con.execute("SELECT data FROM clubs WHERE id='club'").fetchone()[0])["visible"] is True
+            assert json.loads(con.execute("SELECT data FROM clubs WHERE id='pending'").fetchone()[0])["visible"] is False
+            assert con.execute("SELECT wallet,enabled,trial FROM ct_pay_settings").fetchone()==(wallet,0,1)
+            assert con.execute("SELECT vote FROM ct_votes WHERE uid='6'").fetchone()==(-1,)
+        frozen=snapshot(db,False)
+        d.configure(db,wallet,True)
+        assert snapshot(db,False)==frozen
+        print("Modern update preserved changed reactions, reopened only approved authors, and configured wallet without activating live transfers.")
+exercise_modern_settings()
+
 def exercise_fallback():
     legacy=b'legacy app'
     script=b'legacy patch'

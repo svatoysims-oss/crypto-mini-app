@@ -9,7 +9,7 @@ import vm from 'node:vm'
 const dir=mkdtempSync(tmpdir()+'/continental-'),DB=dir+'/db'
 const hash=p=>'test:'+scryptSync(p,'test',32).toString('hex')
 const token='local-test',base='http://127.0.0.1:18324'
-const proc=spawn(process.execPath,['server.mjs'],{env:{BOT_TOKEN:token,ADMIN_ID:'1',SUPPORT_IDS:'3',ADMIN_HASH:hash('admin'),SUPPORT_HASH:hash('support'),DB,PORT:'18324'},stdio:'inherit'})
+const proc=spawn(process.execPath,['server.mjs'],{env:{BOT_TOKEN:token,WEB_ORIGIN:base,TELEGRAM_BOT_USERNAME:'FixtureTestBot',ADMIN_ID:'1',SUPPORT_IDS:'3',ADMIN_HASH:hash('admin'),SUPPORT_HASH:hash('support'),DB,PORT:'18324'},stdio:'inherit'})
 try{
  await wait(450)
  const call=async(id,action,expected=200,ticket)=>{
@@ -213,8 +213,8 @@ try{
  const context=vm.createContext({window:{},document:{addEventListener(){},querySelector:q=>q==='nav'?navEl:el},fetch:async()=>({ok:true,headers:{get:()=>'application/json'},json:()=>call(2)}),scrollTo(){},clearTimeout,clearInterval,setTimeout,payload:await call(2),adminPanel:await staff({op:'staff'})})
  vm.runInContext(readFileSync('model.js','utf8')+'\n'+readFileSync('app.js','utf8'),context)
  await wait(80)
- vm.runInContext("data=payload;user=data.user;clubs=data.clubs;c=clubs[0];panel=adminPanel;ticket='test'",context)
- for(const k of ['clubs','profile','author','streams','staff','studio','club','info','learning','schedule','steps','edit','trade','events']){
+ vm.runInContext("data=payload;user=data.user;clubs=data.clubs;c=clubs[0];panel=adminPanel;ticket='test';user.role='admin'",context)
+ for(const k of ['clubs','profile','author','streams','staff','setup','help','studio','club','info','learning','schedule','steps','edit','trade','events']){
   vm.runInContext("page='"+k+"';render()",context)
   assert(el.innerHTML.length>250,k)
   if(k==='edit')assert(el.innerHTML.includes('direct-channel-form'))
@@ -222,10 +222,44 @@ try{
  }
  vm.runInContext("data={name:'Test'};register()",context)
  assert(el.innerHTML.includes('Зарегистрироваться'))
- await staff({op:'suspend',author:'2'})
+ const supportTicket=await call(4,{op:'supportOpen',club,subject:'Проверка доступа',body:'Нужна помощь с подпиской'})
+ const thread=supportTicket.thread.id
+ assert.equal((await call(4,{op:'supportList'})).threads.length,1)
+ await call(7,{op:'supportRead',thread},400)
+ await call(7,{op:'supportReply',thread,body:'Чужой ответ'},400)
+ await call(3,{op:'supportInbox'},400)
+ assert.equal((await call(3,{op:'supportInbox'},200,sup)).threads[0].id,thread)
+ assert.equal((await staff({op:'supportReply',thread,body:'Помогаем решить'})).messages.at(-1).staff,1)
+ assert.equal((await call(4,{op:'supportRead',thread})).messages.length,2)
+ await call(4,{op:'supportClose',thread})
+ await staff({op:'supportReply',thread,body:'closed'},400)
+ await call(4,{op:'supportReopen',thread})
+ await staff({op:'suspend',author:'2',enabled:false})
  await call(5,trial,400)
  assert.equal((await call(4)).clubs.length,0)
  await call(2,trade,400)
+ assert.equal((await call(2)).ownerClub.visible,false)
+ await call(3,{op:'resumeApproved'},400,sup)
+ await staff({op:'resumeApproved'})
+ assert.equal((await call(2)).ownerClub.visible,true)
+ assert.equal((await call(4)).clubs[0].id,club)
+ console.log('Private support, roles and explicit approved-author resumption passed')
+ // The standalone web session is separately authenticated; Mini App requests cannot create crypto orders.
+ const widget={id:4,first_name:'User',auth_date:Math.floor(Date.now()/1000)}
+ widget.hash=createHmac('sha256',createHash('sha256').update(token).digest()).update(Object.entries(widget).sort(([a],[b])=>a.localeCompare(b)).map(x=>x.join('=')).join('\n')).digest('hex')
+ const login=await fetch(base+'/web/login',{method:'POST',headers:{'content-type':'application/json',origin:base},body:JSON.stringify(widget)})
+ assert.equal(login.status,200)
+ const cookie=login.headers.get('set-cookie').split(';')[0]
+ const web=async(action,expected=200,origin=base)=>{const r=await fetch(base+'/api',{method:'POST',headers:{'content-type':'application/json',origin,cookie},body:JSON.stringify({action})});assert.equal(r.status,expected);return await r.json()}
+ assert.equal((await web({op:'load'})).webMode,true)
+ await web({op:'load'},400,'https://bad.example')
+ assert.equal((await (await fetch(base+'/web')).text()).includes('/web-client.js'),true)
+ await staff({op:'paySettings',wallet:'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8',enabled:true,trial:false})
+ assert.equal((await call(4)).paymentReady,false)
+ await call(4,{op:'payCreate',club,kind:'client'},400)
+ const order=await web({op:'payCreate',club,kind:'client'})
+ assert(order.order.units>0)
+ assert.equal((await web({op:'load'})).paymentReady,true)
  await staff({op:'logout'})
  await staff({op:'staff'},400)
  db.close()

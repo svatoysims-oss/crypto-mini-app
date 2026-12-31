@@ -6,6 +6,7 @@ credentials, n8n or any other service. It supports one verified running instance
 It refuses an unknown database layout and makes a private backup before changing
 application source. It never sends server data, secrets or logs elsewhere.
 """
+import argparse
 import fcntl
 import hashlib
 import json
@@ -23,16 +24,24 @@ from pathlib import Path, PurePosixPath
 
 DOMAIN = "https://continental-app.duckdns.org/"
 REPO = "https://raw.githubusercontent.com/svatoysims-oss/crypto-mini-app/"
+VERSION = 'continental-2026-12-31-r2'
+PILOT_APP = '04c7f1ee64918111cd8dd3858816b7d237bbcbe9e651289450a266f2a99a2b79'
 REV = "44e0b35a599b9887d1d35a877aaafc78867a1186"
 FILES = {
-    "app.js": "04c7f1ee64918111cd8dd3858816b7d237bbcbe9e651289450a266f2a99a2b79",
+    "app.js": "58ef902e92fd18c508019a0fee8f4bbb992dc7a016d23344e4dbce4fdc314ec2",
     "model.js": "8734ec8929384fc735c9fe6391aa16c1deb093b8a62fa1b670ec70564a7cd8af",
-    "server.mjs": "4123ddd3c03705834a924fcc30983e08a73a878294f778245424ea7bc8149ea8",
-    "features.mjs": "9546b8175fd23f9d286a6aad47a790b452c1e3f8569e49ebd59907ac367c485d",
+    "server.mjs": "78f8fb751187857b832eba22cfb64940f140f01152555566f95171a961db6c30",
+    "features.mjs": "ae76b049315fb3df41b4822ecbe0a2b75deb306baccd492a9ed3401385954534",
+    "support.mjs": "287939e0e18681c5a41fb2ce3fee5a29f49a96a433b5a6919d147513f512a65c",
+    "payments.mjs": "7b30e7234c6cb0063a19a4d0f658b67b4d4e0b658cb6387e3920a466b6088b2e",
+    "web-auth.mjs": "889424db7a70a81ed1fdc6d0f8302f063825d59f0be0accb83ec6d6702cf2b3a",
+    "web-client.js": "76bbb05703246cfb2c08d8eb12362fafc68daa87c89e4a78f65134db1056e2ff",
     "style.css": "b13a9538986235fc89e60a9688bfac38f6d24bfacb948f65eed2ae73da803855",
-    "platform.html": "603a30fc6db8108027e4ae2cd0bd11cab2be7edf50ea21da92332f67856e2a2d"
+    "platform.html": "81ce8dc9ecdee8336192b052fdadb2cbd16b899c3caf571338849a4b9e6ad50b",
 }
+
 KNOWN_APP = {
+    PILOT_APP,
     "59c9e1afcb57b8172c7ea2a7997c34b8614e432c1184daa186b56b3c4f0037d1",
     "c04fa60b7e75141358d222a0e11d50f4f6a0a1bd0289894524d34e3ffb614d11",
 }
@@ -57,6 +66,11 @@ SCHEMA = {
     "ct_lesson_position": "club post uid seconds",
     "ct_general_meta":"mid edited pinned",
     "ct_general_mutes":"uid until",
+    "ct_support_threads":"id uid club subject status created updated",
+    "ct_support_messages":"id thread uid staff body created",
+    "ct_pay_settings":"id wallet enabled trial",
+    "ct_pay_orders":"id uid kind club author cents units wallet percent created expires status txid paid access_until",
+    "ct_author_periods":"uid until",
 }
 
 # Legacy schema reported by the live server, without any row contents.
@@ -242,7 +256,7 @@ def legacy_plan(con, tables):
             migrate_required(prior is None or prior==v, "Конфликт исторической тестовой подписки с новой.")
     return votes,orders
 
-def inspect_database(db):
+def inspect_database(db, modern=False):
     require(db.is_file(), "Не найден используемый файл SQLite.")
     with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=20) as con:
         require(con.execute("PRAGMA quick_check").fetchone() == ("ok",), "SQLite: проверка целостности не пройдена.")
@@ -263,7 +277,7 @@ def inspect_database(db):
             allowed = {"wallet"} if name=="withdrawals" else {"id"} if name=="audit" else set()
             migrate_required(expected<=set(cols) and extras<=allowed, "Другая схема таблицы " + name + ": " + ", ".join(cols))
         unknown = []
-        for name in sorted(tables - SCHEMA.keys() - MIGRATED):
+        for name in sorted(tables - SCHEMA.keys() - (LEGACY.keys() if modern else MIGRATED)):
             quoted = '"' + name.replace('"','""') + '"'
             if con.execute("SELECT 1 FROM " + quoted + " LIMIT 1").fetchone():
                 unknown.append(name)
@@ -275,7 +289,7 @@ def inspect_database(db):
             migrate_required(not c.get("chat"), "В клубе хранится старый встроенный чат, нужна миграция.")
         for (row,) in con.execute("SELECT state FROM users"):
             require(isinstance(json.loads(row),dict), "Найден несовместимый профиль.")
-        legacy_plan(con,tables)
+        if not modern:legacy_plan(con,tables)
         return {k: con.execute("SELECT count(*) FROM " + k).fetchone()[0] for k in ("people","clubs","files","sales","withdrawals")}
 
 def migrate_legacy(db):
@@ -322,8 +336,46 @@ def put(path, raw, template):
         if os.path.exists(name):
             os.unlink(name)
 
-def main():
+def wallet_valid(address):
+    if not re.fullmatch(r'T[1-9A-HJ-NP-Za-km-z]{33}',address or ''):
+        return False
+    n=0
+    for c in address:n=n*58+'123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'.index(c)
+    b=n.to_bytes((n.bit_length()+7)//8,'big')
+    return len(b)==25 and b[0]==65 and hashlib.sha256(hashlib.sha256(b[:21]).digest()).digest()[:4]==b[21:]
+
+def configure(db,wallet='',resume=False):
+    require(not wallet or wallet_valid(wallet),"Некорректный публичный адрес USDT TRC20.")
+    if not wallet and not resume:return
+    reopened=0
+    with sqlite3.connect(db,timeout=30) as con:
+        con.execute("BEGIN IMMEDIATE")
+        if wallet:
+            con.execute("CREATE TABLE IF NOT EXISTS ct_pay_settings(id INTEGER PRIMARY KEY,wallet TEXT NOT NULL,enabled INTEGER NOT NULL,trial INTEGER NOT NULL)")
+            row=con.execute("SELECT wallet FROM ct_pay_settings WHERE id=1").fetchone()
+            require(not row or not row[0] or row[0]==wallet,"Уже настроен другой адрес приёма. Измени его через админ-панель.")
+            if not row:con.execute("INSERT INTO ct_pay_settings(id,wallet,enabled,trial) VALUES(1,?,0,1)",(wallet,))
+            elif not row[0]:con.execute("UPDATE ct_pay_settings SET wallet=?,enabled=0 WHERE id=1",(wallet,))
+        if resume:
+            for club_id,raw in con.execute("SELECT id,data FROM clubs").fetchall():
+                c=json.loads(raw)
+                row=con.execute("SELECT data FROM forms WHERE id=?",(c.get("owner"),)).fetchone()
+                if not row:continue
+                form=json.loads(row[0])
+                if form.get("status") not in ("approved","suspended"):continue
+                if c.get("visible") is True and form.get("status")=="approved":continue
+                c["visible"]=True
+                form["status"]="approved"
+                con.execute("UPDATE clubs SET data=? WHERE id=?",(json.dumps(c,ensure_ascii=False,separators=(",",":")),club_id))
+                con.execute("UPDATE forms SET data=? WHERE id=?",(json.dumps(form,ensure_ascii=False,separators=(",",":")),c["owner"]))
+                con.execute("INSERT INTO audit(uid,action,target,created) VALUES(?,?,?,?)",("deployment","resumeAuthor",club_id,int(time.time()*1000)))
+                reopened+=1
+    if resume:print(f"ВОЗОБНОВЛЕНО ранее допущенных авторов: {reopened}. Новые заявки не одобрены автоматически.")
+    if wallet:print("КОШЕЛЁК TRC20 настроен. Реальный приём включается администратором после проверки самостоятельного сайта.")
+
+def main(wallet='',resume=False):
     require(os.geteuid()==0,"Запусти команду от root или через sudo.")
+    require(not wallet or wallet_valid(wallet),"Некорректный публичный адрес USDT TRC20.")
     print("CONTINENTAL: поиск действующего приложения",flush=True)
     live = digest(request(DOMAIN+"app.js"))
     require(live in KNOWN_APP or live == FILES["app.js"],"Опубликована другая версия app.js. Без изменений.")
@@ -335,7 +387,12 @@ def main():
     path,db,env,node,stop,start = candidates[0]
     require(bool(env.get("BOT_TOKEN")) and re.fullmatch(r"\d+",env.get("ADMIN_ID","")),"В текущем процессе другой формат настроек Telegram.")
     require(health(live,tries=2),"Домен и локальные файлы не прошли сверку.")
-    if live == FILES["app.js"] and health(live,"pilot-2026-12-31",2):
+    if live == FILES["app.js"] and health(live,VERSION,2):
+        if wallet or resume:
+            inspect_database(db,modern=True)
+            backup=Path(tempfile.mkdtemp(prefix="continental-config-backup-",dir="/root"))
+            backup_database(db,backup/"database.sqlite")
+            configure(db,wallet,resume)
         print("Новая версия уже установлена.",flush=True)
         return
     new={}
@@ -357,11 +414,13 @@ def main():
     missing=set(re.findall(pattern,src))-set(re.findall(pattern,(new["server.mjs"]+new["features.mjs"]).decode()))
     missing-= {"chatAudit","chatDelete","chatEdit","chatMute","chatPin","chatPins","chatUnmute","chatUnpin","testSubscription","continentalTestAccess","clubChatLoad","clubChatSend","clubChatReact","clubChatEdit","clubChatDelete","clubChatPin","clubChatUnpin","clubChatMute","clubChatUnmute","channelVote","channelStats"}
     migrate_required(not missing,"Есть неизвестные операции старого сервера: "+", ".join(sorted(missing)))
-    counts=inspect_database(db)
+    modern=live==PILOT_APP
+    if modern:require(health(live,"pilot-2026-12-31",2),"Предыдущая версия не прошла HTTPS-проверку.")
+    counts=inspect_database(db,modern=modern)
     size=db.stat().st_size+sum(p.stat().st_size for p in [Path(str(db)+"-wal")] if p.is_file())
     require(shutil.disk_usage("/root").free>max(100*1024*1024,size*2), "Недостаточно места для резервной копии.")
     print("Проверка состава базы пройдена:",json.dumps(counts,ensure_ascii=False),flush=True)
-    for name in ("app.js","server.mjs","model.js","features.mjs"):
+    for name in (p for p in FILES if p.endswith((".js",".mjs"))):
         mode="module" if name.endswith(".mjs") else "commonjs"
         run([*node,"--check","--input-type="+mode],data=new[name])
     backup=Path(tempfile.mkdtemp(prefix="continental-safe-backup-",dir="/root"))
@@ -379,16 +438,16 @@ def main():
         # Source checks repeated with service stopped, so concurrent edits fail closed.
         require(all((path/name).read_bytes()==raw if raw is not None else not (path/name).exists() for name,raw in old.items()),
                 "Исходники изменились во время проверки.")
-        inspect_database(db)
+        inspect_database(db,modern=modern)
         backup_database(db,backup/"database.sqlite")
-        migrate_legacy(db)
+        if not modern:migrate_legacy(db)
         changed=True
         template=path/"app.js"
         for name,raw in new.items():
             put(path/name,raw,template)
         run(start)
         stopped=False
-        require(health(FILES["app.js"],"pilot-2026-12-31",10),"Новая версия не прошла проверку по HTTPS.")
+        require(health(FILES["app.js"],VERSION,10),"Новая версия не прошла проверку по HTTPS.")
     except BaseException:
         if changed:
             run(stop,required=False)
@@ -404,8 +463,13 @@ def main():
             if not health(live,tries=3):
                 print("Проверка старой версии не прошла; проверь статус сервиса.",flush=True)
         raise
+    try:configure(db,wallet,resume)
+    except Exception:
+        print("КОД ОБНОВЛЁН. Настройка кошелька/возобновления не завершилась; повторный запуск безопасен.",flush=True)
+        raise
+    print("ПАРОЛЬ администратора: "+("настроен" if env.get("ADMIN_HASH") else "не настроен"),flush=True)
     print("CONTINENTAL ОБНОВЛЁН. Проверены /health, /version, app.js.",flush=True)
-    print("Закрой и снова открой Mini App. Реальные платежи выключены.",flush=True)
+    print("Сайт для самостоятельной оплаты: "+DOMAIN+"web. Проверь вход через Telegram перед включением приёма.",flush=True)
 
 def safe_fallback(reason):
     print("ПОЛНОЕ ОБНОВЛЕНИЕ ОТЛОЖЕНО: "+reason,flush=True)
@@ -427,11 +491,15 @@ def safe_fallback(reason):
 
 if __name__=="__main__":
     try:
+        parser=argparse.ArgumentParser()
+        parser.add_argument('--wallet',default='')
+        parser.add_argument('--resume-approved',action='store_true')
+        args=parser.parse_args()
         require(os.geteuid()==0,"Запусти от root или через sudo.")
         with open("/root/.continental-update.lock","a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             try:
-                main()
+                main(args.wallet,args.resume_approved)
             except MigrationRequired as exc:
                 if not safe_fallback(str(exc)):
                     raise SystemExit(1)

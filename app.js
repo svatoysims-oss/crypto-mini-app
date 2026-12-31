@@ -27,7 +27,7 @@ const empty=(s='Публикаций пока нет')=>`<div class="empty">${s}
 let user,clubs,c,page='clubs',query='',week=0,selected='',edit='',timer,data,panel,ticket='',stream,recording,watching,chatTimer,watchTimer,stopTimer
 function notify(msg){let el=$('#toast');el.textContent=msg;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>el.hidden=true,3300)}
 async function request(action){
- const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init:tg?.initData,action,ticket})})
+ const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init:window.CONTINENTAL_WEB?undefined:tg?.initData,action,ticket})})
  const type=r.headers.get('content-type')||''
  if(!type.includes('application/json'))throw Error('Сервер CONTINENTAL недоступен: /api вернул не JSON (HTTP '+r.status+'). Необходимо запустить Node.js на домене приложения.')
  const d=await r.json()
@@ -134,7 +134,7 @@ function compose(p){
 }
 function editor(){
  const p=c.posts.find(x=>x.id===edit)
- return compose(p||{type:channelPostType||'market'})+
+ return compose(p||templatePost||{type:channelPostType||'market'})+
  (p?nav('edit','Отменить редактирование'):'')+
  `<h2>Материалы · ${c.posts.length}</h2>`+
  [...c.posts].sort((a,b)=>Number(!!b.draft)-Number(!!a.draft)).map(x=>`<div class="card"><small>${x.draft?'Черновик':x.publishAt>Date.now()?'Запланировано · '+stamp(x.publishAt):'Опубликовано'} · ${e(sections[x.type])} · ${stamp(x.date)}</small><b>${e(x.title)}</b><div class="row" style="flex-wrap:wrap">${nav('edit/'+x.id,'Изменить','blue')}${(x.draft||x.publishAt>Date.now())?nav('publish/'+x.id,'Опубликовать','blue'):''}${nav('delete/'+x.id,'Удалить','muted')}</div></div>`).join('')
@@ -149,6 +149,10 @@ function view(){
  if(page==='clubs')return home()
  if(page==='profile')return profile()
  if(page==='author')return author()
+ if(page==='setup')return authorSetup()
+ if(page==='help')return helpView()
+ if(page==='checkout')return checkoutView()
+ if(page==='orders')return ordersView()
  if(page==='channelsettings')return channelSettings()
  if(page==='streams')return streams()
  if(page==='chat')return chatView()
@@ -161,7 +165,7 @@ function view(){
  case 'info':return `<details class="card"><summary><small class="blue">ЗАКРЕПЛЕНО</small><h3>Добро пожаловать в ${e(c.name)}</h3></summary><p>${e(c.about)}</p></details><h2>О клубе</h2>`+tiles(7,11)+'<h2>Публикации</h2>'+feed(of('info'))
  case 'steps':return checklist(c.steps||steps,'step')+nav('learning','К урокам')
  case 'rules':return (c.rules||rules).map((x,i)=>`<div class="card"><strong>0${i+1}</strong><p>${e(x)}</p></div>`).join('')+nav('support','Поддержка')
- case 'support':{const contact=c.platformSupport||c.support;return contact?`<div class="card"><h3>${c.platformSupport?'Команда CONTINENTAL':'Администратор '+e(c.name)}</h3><p>@${e(contact)}</p>${link('https://t.me/'+contact,'Написать в Telegram')}</div>`:nav('clubchat','Задать вопрос в группе')}
+ case 'support':{const contact=c.platformSupport||c.support;return nav('helpclub/'+c.id,'Обратиться в поддержку CONTINENTAL','action primary')+(contact?`<div class="card"><h3>${c.platformSupport?'Команда CONTINENTAL':'Администратор '+e(c.name)}</h3><p>@${e(contact)}</p>${link('https://t.me/'+contact,'Написать в Telegram')}</div>`:'')}
  case 'schedule':return calendar()
  case 'learning':return (of(page).length?progress(of(page).filter(x=>user.state[c.id+x.id]).length,of(page).length):'')+feed(of(page))
  case 'events':{const x=data.directory.find(i=>i.id===c.id);const next=of('events').filter(p=>p.time>Date.now()).sort((a,b)=>a.time-b.time)[0];return '<div id="player" class="stack"></div>'+ (x?.live?`<div class="card"><b class="risk">● LIVE · ${e(x.live.title)}</b>${nav('watch/'+x.id,'Присоединиться')}</div>`:next?`<div class="card"><small>Ближайший эфир · ${stamp(next.time)}</small><b>${e(next.title)}</b>${nav('ics/'+next.id,'Напомнить')}</div>`:'')+nav('schedule',icon('schedule')+'Расписание эфиров')+'<h2>Записи эфиров</h2>'+feed(of('record'))}
@@ -173,8 +177,8 @@ function render(){
  releasePreview()
  const root=['clubs','profile','streams','chat'].includes(page)
  const inside=['info','market','trade','analysis','learning','events','rules','steps','schedule','support','edit'].includes(page)
- const back=page==='channelsettings'?'author':page==='clubchat'?'club':['steps','rules','support','schedule'].includes(page)?'info':inside?'club':page==='staff'?'profile':page==='studio'?'author':'clubs'
- const title={streams:'Стримы',author:'Кабинет автора',staff:'Панель команды',studio:'Студия',chat:'Общий чат',clubchat:'Чат клуба'}[page]||labels[page]
+ const back=page==='checkout'?'orders':page==='orders'?'profile':page==='help'?'profile':page==='setup'||page==='channelsettings'?'author':page==='clubchat'?'club':['steps','rules','support','schedule'].includes(page)?'info':inside?'club':page==='staff'?'profile':page==='studio'?'author':'clubs'
+ const title={streams:'Стримы',author:'Кабинет автора',staff:'Панель команды',studio:'Студия',setup:'Настройка клуба',help:'Поддержка',checkout:'Оплата',orders:'Платежи',chat:'Общий чат',clubchat:'Чат клуба'}[page]||labels[page]
  app.innerHTML=`<header>${root?'':nav(back,icon('back'),'')}${icon('brand')}CONTINENTAL</header>${inside?`<div class="eyebrow">${e(c.name)}</div>`:''}${title?`<h1>${e(title)}</h1>`:''}<div class="${page==='clubs'?'home':'stack'}">${directChannelComposer()}${view()}${directExtraFeed()}</div>`
  $('nav').innerHTML=['club','clubchat','info','market','trade',
  'analysis','learning','events','rules','steps',
@@ -201,8 +205,32 @@ async function go(to){
  }
 
  const [k,id]=to.split('/')
- if(k==='createpost'){c=clubs.find(x=>x.id===id);check(c&&canEdit(c));channelPostType='info';return go('edit')}
- if(k==='manage'){c=clubs.find(x=>x.id===id);check(c&&canEdit(c));return go('edit')}
+ if(k==='webLogout'&&data.webMode){await fetch('/web/logout',{method:'POST'});location.reload();return}
+ if(k==='buy'||k==='authorpay'){
+  check(data.webMode&&data.paymentReady,'Оплата пока недоступна')
+  const {order}=await request({op:'payCreate',kind:k==='buy'?'client':'author',club:id})
+  checkoutOrder=order;await api();page='checkout';render();scrollTo(0,0);return
+ }
+ if(k==='order'){check(data.webMode);checkoutOrder=(data.payOrders||[]).find(x=>x.id===id);check(checkoutOrder);page='checkout';render();scrollTo(0,0);return}
+ if(k==='orders'){await api()}
+ if(k==='help'||k==='helpclub'){
+  if(page==='staff'){ticket='';panel=null;staffThread=null;clearTimeout(lockTimer)}
+  clearInterval(chatTimer);clearTimeout(watchTimer);clearTimeout(stopTimer);watching=null
+  return loadHelp(k==='help'?id:'',k==='helpclub'?id:'')
+ }
+ if(k==='staffhelp'){
+  check(ticket&&panel,'Нужен вход сотрудника')
+  staffThread=id?await request({op:'supportRead',thread:id}):null
+  return loadPanel()
+ }
+ if(k==='template'){
+  c=mine();check(c&&owner(c));check(Object.hasOwn(sections,id));templatePost=preset(id);channelPostType=id
+  page='edit';edit='';render();scrollTo(0,0);return
+ }
+ if(k!=='edit')templatePost=null
+
+ if(k==='createpost'){templatePost=null;c=clubs.find(x=>x.id===id);check(c&&canEdit(c));channelPostType='info';return go('edit')}
+ if(k==='manage'){templatePost=null;c=clubs.find(x=>x.id===id);check(c&&canEdit(c));return go('edit')}
  if(k==='ics')return download(c.posts.find(x=>x.id===id))
  if(['publish','delete'].includes(k)){
   if(k==='delete'&&!confirm('Удалить материал?'))return
@@ -228,7 +256,7 @@ async function go(to){
  clearInterval(chatTimer);clearTimeout(watchTimer);clearTimeout(stopTimer);watching=null
  if(['clubs','author','profile','streams'].includes(k))await api()
  if(k==='staff'&&ticket)return loadPanel()
- if(page==='staff'&&k!=='staff'){panel=null;ticket='';clearTimeout(lockTimer)}
+ if(page==='staff'&&k!=='staff'){panel=null;ticket='';staffThread=null;clearTimeout(lockTimer)}
  week=0;selected='';edit=k==='edit'?id||'':''
  page=k;query='';render();scrollTo(0,0)
 }
@@ -236,6 +264,7 @@ document.onclick=async ev=>{
  const b=ev.target.closest('button')
  if(!b)return
  try{
+ if('copyAddress' in b.dataset||'copyAmount' in b.dataset){await navigator.clipboard.writeText('copyAddress' in b.dataset?checkoutOrder.wallet:usdtUnits(checkoutOrder.units));notify('Скопировано');return}
  if(b.dataset.go)await go(b.dataset.go)
  if(b.dataset.toggle){if(b.dataset.toggle.startsWith('academy')){await request({op:'academyToggle',key:b.dataset.toggle});await api()}else await api({op:'toggle',club:c?.id,key:b.dataset.toggle});render()}
  }catch(err){notify(err.message)}
@@ -261,24 +290,88 @@ function register(){
  app.innerHTML=`<header>${icon('brand')}CONTINENTAL</header><h1>Регистрация</h1><form data-op="register" class="card"><h3>${e(data.name)}</h3><p>Telegram подтвердил твой аккаунт. Для входа, подписок и модерации сохраним Telegram ID, имя, username и дату регистрации. Участники чата увидят твоё имя и сообщения.</p>${box('terms','Согласен на обработку данных для работы сервиса')}${ads()}<small>Реклама добровольна. Отказаться можно в профиле.</small>${btn('Зарегистрироваться')}</form>`
  $('nav').hidden=true
 }
+let helpState={threads:[],selected:null,club:''},staffThread=null,templatePost=null
+function platformContact(){
+ const handle=data?.adminContact
+ return /^[A-Za-z0-9_]{5,32}$/.test(handle||'')?link('https://t.me/'+handle,'Написать администратору в Telegram'):''
+}
+function threadDetail(d){
+ if(!d)return ''
+ const t=d.thread
+ return `<div class="card"><h3>${e(t.subject)}</h3><small>${t.status==='open'?'Открыто':'Закрыто'} · ${stamp(t.updated)}</small></div>`+
+ d.messages.map(m=>`<article class="card"><small>${m.staff?'Команда CONTINENTAL':'Пользователь'} · ${stamp(m.created)}</small><p>${e(m.body)}</p></article>`).join('')+
+ (t.status==='open'?`<form class="card" data-op="supportReply" data-thread="${e(t.id)}"><label>Ответ<textarea name="body" rows="4" maxlength="3000" required></textarea></label>${btn('Отправить')}</form><form data-op="supportClose" data-thread="${e(t.id)}">${btn('Закрыть обращение')}</form>`:`<form data-op="supportReopen" data-thread="${e(t.id)}">${btn('Открыть повторно')}</form>`)
+}
+function helpView(){
+ return `<div class="card"><h3>Поддержка CONTINENTAL</h3><p>Вопросы доступа, платежей и работы платформы. Переписку видят только ты и сотрудники.</p>${platformContact()}</div>`+
+ (helpState.selected?nav('help','Все мои обращения')+threadDetail(helpState.selected):`<form class="card" data-op="supportOpen" data-club="${e(helpState.club)}"><h3>Новое обращение</h3>${field('Тема','subject','','text','required maxlength="100" minlength="3"')}${area('Опиши вопрос','body','',3,3000)}${btn('Отправить администратору')}</form><h2>Мои обращения</h2>`+
+ (helpState.threads.map(t=>nav('help/'+e(t.id),`<span class="copy"><b>${e(t.subject)}</b><small>${t.status==='open'?'Открыто':'Закрыто'} · ${stamp(t.updated)}</small></span>${icon('right')}`,'link')).join('')||empty('Обращений нет')))
+}
+function staffSupportView(){
+ return '<h2>Поддержка пользователей</h2>'+
+ (staffThread?nav('staffhelp','Все обращения')+threadDetail(staffThread):
+ (panel.supportThreads||[]).map(t=>nav('staffhelp/'+e(t.id),`<span class="copy"><b>${e(t.subject)}</b><small>${e(t.name)} · ${t.status==='open'?'Открыто':'Закрыто'} · ${stamp(t.updated)}</small></span>${icon('right')}`,'link')).join('')||empty('Нет обращений'))
+}
+async function loadHelp(id,club=''){
+ helpState={threads:(await request({op:'supportList'})).threads,selected:id?await request({op:'supportRead',thread:id}):null,club}
+ page='help';render();scrollTo(0,0)
+}
+function authorSetup(){
+ const x=mine();if(!x)return nav('author','Кабинет автора')
+ const entries=[
+  ['Оформление и контакты',!!x.logo&&!!x.about,'channelsettings'],
+  ['Цена, правила и первые шаги',x.price>0&&!!x.steps?.length&&!!x.rules?.length,'channelsettings'],
+  ['Приветственная публикация',posts(x).some(p=>p.type==='info'),'template/info'],
+  ['Первый полезный урок',posts(x).some(p=>p.type==='learning'),'template/learning'],
+  ['Расписание первой встречи',posts(x).some(p=>p.type==='events'&&p.time>Date.now()),'template/events']
+ ]
+ const n=entries.filter(x=>x[1]).length
+ return progress(n,entries.length)+entries.map(([title,done,route])=>nav(route,`<span class="copy"><b>${title}</b></span>${icon(done?'yes':'right',done?'#50ec8e':'currentColor')}`,'link')).join('')+
+ '<h2>Быстрое создание</h2>'+['market','trade','analysis','learning','events','info'].map(k=>nav('template/'+k,icon(k==='events'?'schedule':k)+' '+sections[k])).join('')+nav('studio','Студия эфиров')+nav('help','Помощь администратора')
+}
+function preset(type){
+ const titles={info:'Добро пожаловать',market:'Обзор рынка',analysis:'Разбор',learning:'Вводный урок',events:'Первая встреча'}
+ const texts={info:'Расскажи участникам о клубе, правилах и о том, с чего лучше начать.',market:'Опиши своё наблюдение, ключевые уровни и факторы риска.',analysis:'Опиши ситуацию, аргументы, сценарии и результат разбора.',learning:'Укажи цель урока, материал и задание для участника.',events:'Укажи тему, программу встречи и ответы на вопросы.'}
+ return {type,title:titles[type]||'',body:texts[type]||''}
+}
+
+let checkoutOrder=null
+const usdtUnits=n=>(Number(n)/1000000).toFixed(6)
+const orderName=o=>o.kind==='author'?'Тариф автора':(data.directory.find(x=>x.id===o.club)?.name||'Подписка')
+function checkoutView(){
+ if(!checkoutOrder)return empty('Заказ не выбран')
+ const o=checkoutOrder,expired=Date.now()>o.expires
+ if(o.status==='paid')return `<div class="card"><h3 class="done">Оплата подтверждена</h3><p>${e(orderName(o))} · до ${stamp(o.access_until)}</p><small>TXID: ${e(o.txid)}</small>${nav(o.kind==='author'?'author':'clubs','Продолжить')}</div>`
+ return `<div class="card"><h3>${e(orderName(o))} · 30 дней</h3><small>Заказ действителен до ${stamp(o.expires)}</small><h2>${usdtUnits(o.units)} USDT</h2><p>Сеть TRON (TRC20). Отправь ровно указанную сумму одной транзакцией. Добавка менее 0.01 USDT нужна для идентификации заказа. Комиссия сети оплачивается отдельно.</p><label>Адрес получения<input readonly value="${e(o.wallet)}"></label><button class="action" type="button" data-copy-address>Скопировать адрес</button><label>Точная сумма USDT<input readonly value="${usdtUnits(o.units)}"></label><button class="action" type="button" data-copy-amount>Скопировать сумму</button>${expired?'<small class="risk">Срок перевода истёк. Не отправляй деньги по этому адресу для нового заказа. Уже отправленный вовремя перевод можно проверить.</small>':''}</div><form class="card" data-op="trcVerify" data-order="${e(o.id)}"><h3>Подтверждение перевода</h3><p>После отправки скопируй TXID из TronLink. Доступ будет выдан только после подтверждения сети.</p>${field('TXID транзакции','txid','','text','required minlength="64" maxlength="64" autocomplete="off"')}${btn('Проверить оплату')}</form>${nav('help','Есть вопрос по платежу?')}${nav('orders','История заказов')}`
+}
+function ordersView(){
+ return '<h2>Мои заказы</h2>'+((data.payOrders||[]).map(o=>nav('order/'+e(o.id),`<span class="copy"><b>${e(orderName(o))} · ${usdtUnits(o.units)} USDT</b><small>${o.status==='paid'?'Оплачено':Date.now()>o.expires?'Срок истёк':'Ожидается перевод'} · ${stamp(o.created)}</small></span>${icon('right')}`,'link')).join('')||empty('Заказов пока нет'))
+}
+function paymentAdmin(){
+ const p=panel.paymentSettings;if(!p)return ''
+ const rows=panel.paymentOrders||[]
+ return `<h2>Приём USDT TRC20</h2><form data-op="paySettings" class="card"><small>Только самостоятельный сайт. Здесь указывается публичный адрес, ключи не нужны.</small>${field('Кошелёк получения','wallet',p.wallet,'text','required minlength="34" maxlength="34"')}<label>Режим<select name="payMode"><option value="trial" ${p.trial?'selected':''}>Бесплатный тест</option><option value="off" ${!p.trial&&!p.enabled?'selected':''}>Приём отключён</option><option value="live" ${p.enabled?'selected':''}>Приём USDT на сайте</option></select></label><small>При включении реальной оплаты новые бесплатные тестовые подписки отключаются. Существующие доступы остаются.</small>${btn('Сохранить режим')}</form><h2>Заказы</h2>`+
+ (rows.map(o=>`<div class="card"><b>${e(o.name||o.uid)} · ${o.kind==='author'?'Тариф автора':'Клуб'} · ${usdtUnits(o.units)} USDT</b><small>${o.status==='paid'?'Подтверждён':'Ожидает подтверждения'} · ${stamp(o.created)}</small>${o.txid?`<small>TXID: ${e(o.txid)}</small>`:''}</div>`).join('')||empty('Заказов пока нет'))
+}
+
 function profile(){
  const completed=clubs.reduce((n,x)=>n+x.posts.filter(p=>p.type==='learning'&&user.state[x.id+p.id]).length,0),xp=completed*40,level=1+Math.floor(xp/200)
  return `<div class="card"><h3>${e(user.name)}</h3><small>Telegram ID · ${user.id}</small><span class="done">Аккаунт Telegram подтверждён</span></div><div class="card"><h3>Уровень ${level}</h3><small>${xp} XP · ${completed} уроков завершено</small><progress value="${xp%200}" max="200"></progress></div>`+nav('author','Кабинет автора')+
- (user.role?nav('staff',user.role==='admin'?'Администратор':'Поддержка · панель сотрудника'):'')+
+ (user.role?nav('staff',user.role==='admin'?'Администратор':'Поддержка · панель сотрудника'):'')+nav('help','Поддержка CONTINENTAL')+(data.webMode?nav('orders','Мои платежи')+nav('webLogout','Выйти из сайта'):'')+
  `<form class="card" data-op="consent">${ads()}${btn('Сохранить выбор')}</form><h2>Мои подписки</h2>`+list()+`<h2>История тестовых подписок</h2>`+((data.trialOrders||[]).map(o=>`<div class="card"><b>${e(data.directory.find(x=>x.id===o.club)?.name||'Клуб')}</b><small>Тест · до ${stamp(o.expires)} · 0 USDT</small></div>`).join('')||empty('Нет тестовых заказов'))
 }
 function catalog(x,top){
- return `<div class="card"><div class="row">${logo(x)}<div class="copy"><b>${e(x.name)}</b><small>${top?x.sales+' продаж · ':''}${fee(x.price)} за 30 дней</small></div></div><p>${e(x.about)}</p>${x.sub?nav('club/'+x.id,'Открыть клуб'):testPaymentButton(x)}</div>`
+ return `<div class="card"><div class="row">${logo(x)}<div class="copy"><b>${e(x.name)}</b><small>${top?x.sales+' продаж · ':''}${data.webMode||data.testAccess?fee(x.price)+' за 30 дней':'Подписка на 30 дней'}</small></div></div><p>${e(x.about)}</p>${x.sub?nav('club/'+x.id,'Открыть клуб')+(data.paymentReady&&!owner(clubs.find(c=>c.id===x.id)||{owner:''})?nav('buy/'+x.id,'Продлить на 30 дней'):''):testPaymentButton(x)}</div>`
 }
 const mine=()=>clubs.find(x=>x.owner===user.id)
 const tasks=['Описание клуба и аудитория','Пример авторского разбора','Программа первого эфира']
 function author(){
  const a=data.application||{},x=mine()
- const welcome=`<div class="card"><b>Условия площадки</b><small>Тариф автора · ${fee(data.config.fee)} / 30 дней<br>Комиссия · ${data.config.percent}%</small><p>Пилотный режим. Реальные платежи отключены.</p></div>`
- if(x)return `<div class="card"><h3>${e(x.name)}</h3>${nav('club/'+x.id,'Открыть клуб')}
+ const welcome=`<div class="card"><b>Условия площадки</b><small>Тариф автора · ${fee(data.config.fee)} / 30 дней<br>Комиссия · ${data.config.percent}%</small><small>Доступ к клубу, публикациям и эфирам открыт после одобрения. Способ оплаты будет указан при покупке.</small></div>`
+ if(x)return `<div class="card"><h3>${e(x.name)}</h3><span class="done">Клуб активен</span>${nav('setup','Настроить клуб','action primary')}${nav('club/'+x.id,'Открыть клуб')}
  ${nav('createpost/'+x.id,'＋ Добавить публикацию','action primary')}${nav('manage/'+x.id,'Редактор публикаций')}
  ${nav('channelsettings','Настройки канала')}${nav('studio','Выйти в эфир')}</div>
- <form data-op="price" class="card">${cash('Цена подписки за 30 дней','price',x.price)}${btn('Сохранить цену')}</form>`+welcome+
+ <form data-op="price" class="card">${cash('Цена подписки за 30 дней','price',x.price)}${btn('Сохранить цену')}</form>`+welcome+(data.webMode&&data.config.fee>0?`<div class="card"><b>Тариф автора · ${fee(data.config.fee)}</b><small>${data.authorUntil>Date.now()?'Оплачен до '+stamp(data.authorUntil):'Период не оплачен'}</small>${data.paymentReady?nav('authorpay/'+x.id,'Оплатить 30 дней'):''}</div>`:'')+
  `<h2>Мои финансы</h2>
  <div class="card">
  <small>Общий оборот</small>
@@ -301,9 +394,9 @@ function author(){
  '<p>Недостаточно средств для вывода</p>'}
  </form>`+
  data.withdrawals.map(w=>`<div class="card">${stamp(w.created)} · ${fee(w.amount)} · ${statusName(w.status)}</div>`).join('')
- if(a.status==='suspended')return empty('Доступ автора приостановлен администратором')
- const note=a.status?`<div class="card"><h3>${statusName(a.status)}</h3>${tasks.map((t,i)=>`<span>${icon(a.checks[i]?'yes':'no')} ${t}</span>`).join('')}<p>${e(a.note)}</p></div>`:''
- if(a.status==='pending')return note+nav('author','Обновить статус')
+ if(a.status==='suspended'||data.ownerClub?.visible===false)return `<div class="card"><h3>Клуб пока закрыт</h3><p>Администратор может возобновить работу ранее одобренного клуба. Настройки и материалы сохранены.</p>${nav('help','Связаться с администратором','action primary')}${user.role==='admin'?nav('staff','В панель администратора'):''}</div>`
+ const note=a.status?`<div class="card"><h3>${statusName(a.status)}</h3>${tasks.map((t,i)=>`<span>${icon(a.checks?.[i]?'yes':'no')} ${t}</span>`).join('')}<p>${e(a.note)}</p></div>`:''
+ if(a.status==='pending')return note+nav('author','Обновить статус')+nav('help','Связаться с администратором')
  return note+welcome+`<form class="card" data-op="apply"><h3>Заявка автора</h3>
  ${field('Название клуба','name',a.name,'text','required minlength="2" maxlength="48"')}
  ${field('Поддержка в Telegram без @','support',a.support,'text','maxlength="32"')}
@@ -318,17 +411,18 @@ function application(a){
  const s=`<b>${e(a.name)} · ${statusName(a.status)}</b>`
  if(panel.access!=='admin')return `<div class="card">${s}</div>`
  const head=s+`<small>ID ${a.id} · ${fee(a.price)} / 30 дней · ${e(a.support)}</small>`
- if(a.status!=='pending')return `<form data-op="suspend" data-author="${a.id}" class="card">${head}${a.status==='returned'?'':btn(a.status==='approved'?'Приостановить':'Вернуть доступ')}</form>`
+ if(a.status!=='pending')return `<div class="card">${head}${['approved','suspended'].includes(a.status)?`<form data-op="suspend" data-author="${e(a.id)}" data-enabled="${a.status==='suspended'}">${btn(a.status==='approved'?'Приостановить':'Вернуть доступ')}</form>`:''}</div>`
  return `<form class="card" data-op="review" data-author="${a.id}" data-version="${a.version}">${head}
- ${['about','sample','plan'].map((k,i)=>`<p>${e(a[k])}</p>${box('task'+i,tasks[i],a.checks[i])}`).join('')}
+ ${['about','sample','plan'].map((k,i)=>`<p>${e(a[k])}</p>${box('task'+i,tasks[i],a.checks?.[i])}`).join('')}
  <textarea name="note" placeholder="Комментарий автору">${e(a.note)}</textarea>
  ${btn('Сохранить отметки','pending')}${btn('Вернуть на доработку','returned')}${btn('Одобрить автора','approved')}</form>`
 }
 function employees(){
- if(!ticket||!panel)return `<form class="card" data-op="unlock"><h3>${user.role==='admin'?'Администратор':'Поддержка'}</h3>${field('Пароль сотрудника','password','','password')}${btn('Войти')}</form>`
+ if(!user.role)return nav('help','Обратиться в поддержку')
+ if(!ticket||!panel)return `<form class="card" data-op="unlock"><h3>${user.role==='admin'?'Администратор':'Поддержка'}</h3>${user.staffConfigured===false?'<small>Пароль сотрудника пока не настроен на сервере.</small>':''}${field('Пароль сотрудника','password','','password')}${btn('Войти')}</form>`
  const admin=panel.access==='admin'
  const adsList=panel.people.filter(x=>x.ads)
- return nav('logout','Закрыть панель')+nav('staff','Обновить')+
+ return nav('logout','Закрыть панель')+nav('staff','Обновить')+staffSupportView()+(admin?paymentAdmin():'')+
  (admin?`<div class="card">
  <h2>Управление чатами</h2>
  <button type="button" id="admin-chat-list">
@@ -347,7 +441,7 @@ function employees(){
  style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
  </div>`:'')+
 
- `<h2>Авторы</h2>${panel.tasks.map(application).join('')||empty('Нет заявок')}`+
+ `<h2>Авторы</h2>${admin?`<form class="card" data-op="resumeApproved"><b>Клубы: ${(panel.authorCatalog||[]).filter(c=>c.visible).length} активных / ${(panel.authorCatalog||[]).length} всего</b><small>Возвращает доступ ранее допущенным авторам. Новые заявки остаются на модерации.</small>${btn('Возобновить одобренные клубы')}</form>`:''}${panel.tasks.map(application).join('')||empty('Нет заявок')}`+
  (admin?`<div class="card">
  <b>Финансовые условия</b>
  <p>Комиссия CONTINENTAL: ${e(panel.config.percent)}%</p>
@@ -843,21 +937,35 @@ document.onsubmit=async ev=>{
    lockTimer=setTimeout(()=>{ticket='';panel=null;if(page==='staff')render()},900000)
    return await loadPanel()
   }
+  if(a.op==='paySettings'){
+   if(a.payMode==='live'&&!confirm('Включить реальный приём USDT на самостоятельном сайте и отключить новые бесплатные подписки?'))return
+   await request({op:'paySettings',wallet:a.wallet,enabled:a.payMode==='live',trial:a.payMode==='trial'})
+   return await loadPanel()
+  }
+  if(a.op==='trcVerify'){
+   const d=await request(a);checkoutOrder=d.order;await api();render();notify('Платёж подтверждён');return
+  }
+  if(['supportOpen','supportReply','supportClose','supportReopen'].includes(a.op)){
+   const d=await request(a)
+   if(page==='staff'){staffThread=d;return await loadPanel()}
+   helpState.selected=d;helpState.threads=(await request({op:'supportList'})).threads;render();notify('Сохранено');return
+  }
+  if(a.op==='suspend')a.enabled=a.enabled==='true'
   if(a.op==='start')return await broadcast(a)
   if(['settle','review'].includes(a.op))a.status=b.value
   if(a.op==='review')a.checks=tasks.map((_,i)=>!!a['task'+i])
-  if(['settle','suspend','grant','revoke'].includes(a.op)&&!confirm('Подтвердить действие?'))return
+  if(['settle','suspend','resumeApproved','grant','revoke'].includes(a.op)&&!confirm('Подтвердить действие?'))return
   if(['price','fee','amount'].some(k=>k in a))for(const k of ['price','fee','amount'])if(k in a)a[k]=Math.round(Number(a[k])*100)
   if(['clubRole','supportRoute'].includes(a.op)){await request(a);await api();if(page==='staff')await loadPanel();else render();notify('Сохранено');return}
   if(a.op==='register'||a.op==='consent'){a.terms=!!a.terms;a.ads=!!a.ads}
-  await api(a);edit=''
+  await api(a);edit='';templatePost=null
   if(page==='staff')return await loadPanel()
   $('nav').hidden=false;render();notify(a.op==='post'&&!a.draft?'Опубликовано':'Сохранено')
  }catch(err){notify(err.message)}
  finally{b.disabled=false}
 }
 tg?.ready();tg?.expand()
-api().then(()=>data.registration?register():render()).catch(err=>{app.textContent=err.message;$('nav').hidden=true})
+api().then(()=>data.registration?register():render()).catch(err=>{if(window.CONTINENTAL_WEB&&err.message==='Войди на сайт через Telegram'){window.continentalWebLogin();return}app.textContent=err.message;$('nav').hidden=true})
 
 document.addEventListener('click',async ev=>{
  const b=ev.target.closest('#continental-full-test')
@@ -1459,7 +1567,8 @@ document.addEventListener('submit',async ev=>{
  finally{savingPost=false;buttons.forEach(b=>b.disabled=false)}
 },true)
 function testPaymentButton(x){
- if(data.testAccess===false)return empty('Подключение оплаты пока недоступно')
+ if(data.paymentReady&&data.webMode)return nav('buy/'+e(x.id),'Купить на 30 дней · '+fee(x.price),'action primary')
+ if(data.testAccess===false)return empty('Для доступа нужна действующая подписка')
  return `<details class="stack"><summary class="action primary">Тестовая подписка · 30 дней</summary><p>${e(x.name)} · Бесплатно, без списаний и автопродления.</p><button type="button" class="action primary" data-test-subscription="${e(x.id)}">Активировать на 30 дней</button></details>`
 }
 let activating=false

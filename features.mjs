@@ -21,7 +21,7 @@ export function installFeatures(db,ctx){
  const visible=(p,u,c)=>published(p)||c.owner===u||isEditor(u,c)
  function activate(user,a,clubs){
   const u=user.id,c=clubs.find(x=>x.id===a.club)
-  check(process.env.CONTINENTAL_TEST_ACCESS!=='off','Тестовые подписки отключены')
+  check(ctx.testAccess(),'Тестовые подписки отключены')
   check(c?.visible&&c.owner!==u,'Клуб недоступен')
   if(!(c.members[u]>now())){
    const created=now(),expires=created+30*864e5
