@@ -3,6 +3,7 @@ import {createHmac,timingSafeEqual} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import {apply,check,club,day} from './model.js'
+import {installFeatures} from './features.mjs'
 
 const {BOT_TOKEN,ADMIN_ID,PORT=8080,DB='./clubs.sqlite'}=process.env
 if(!BOT_TOKEN||!/^\d+$/.test(ADMIN_ID||''))throw Error('Configure BOT_TOKEN and ADMIN_ID')
@@ -71,6 +72,7 @@ function chatValue(s){
  return value
 }
 const chats=()=>all('SELECT id,name,body,created FROM messages ORDER BY id DESC LIMIT 100').reverse()
+const fx=installFeatures(db,{all,one,run,check,txt,url,money,now,active,saveClub,roleFor,chatValue})
 const liveFor=c=>{const x=onAir.get(c.id);return c.visible&&x&&x.until>now()?x:null}
 setInterval(()=>{
  for(const m of [staff,onAir,sessions,failed])for(const [k,v] of m)if(v.until<=now())m.delete(k)
@@ -106,11 +108,12 @@ function operate(user,a={},ticket=''){
   const tasks=all('SELECT data FROM forms').map(x=>JSON.parse(x.data))
   return {access,messages:chats(),tasks:admin?tasks:tasks.map(({name,status})=>({name,status})),
    people:admin?all('SELECT * FROM people ORDER BY joined DESC'):[],
-   withdrawals:admin?all('SELECT * FROM withdrawals ORDER BY created DESC'):[],config:cfg()}
+   withdrawals:admin?fx.payouts(all('SELECT * FROM withdrawals ORDER BY created DESC')):[],config:cfg()}
  }
  const clubs=allClubs(),mine=clubs.find(x=>x.owner===u)
  const c=clubs.find(x=>x.id===a.club),f=formFor(u)
  user.state=JSON.parse(one('SELECT state FROM users WHERE id=?',u)?.state||'{}')
+ const extension=fx.operation(user,a,{c,clubs,admin,support,op,state:user.state});if(extension)return extension
  if(op==='watch'||op==='segment'){
   const live=c&&liveFor(c);check(live,'Эфир завершён')
   const sub=active(u,c)
@@ -119,8 +122,9 @@ function operate(user,a={},ticket=''){
   if(op==='watch'&&!sub)run('INSERT OR IGNORE INTO previews VALUES(?,?,?)',u,c.owner,now()+300000)
   const expires=sub?null:one('SELECT expires FROM previews WHERE uid=? AND author=?',u,c.owner)?.expires
   if(!sub&&!(expires>now()))return {locked:true}
+  live.viewers.set(u,now()+12000)
   const seg=live.parts.find(p=>p.seq>Number(a.seq||0))
-  return {remain:sub?null:expires-now(),seg:op==='segment'?seg:undefined}
+  return {viewers:[...live.viewers.values()].filter(t=>t>now()).length,remain:sub?null:expires-now(),seg:op==='segment'?seg:undefined}
  }
  if(op==='push'){
   const live=c&&liveFor(c)
@@ -138,7 +142,7 @@ function operate(user,a={},ticket=''){
   const name=txt(a.name,48,2),about=txt(a.about,800,20),sample=txt(a.sample,3000,30),plan=txt(a.plan,1500,20)
   check(!a.support||/^\w{5,32}$/.test(a.support),'Проверь имя поддержки')
   saveForm({id:u,name,about,sample,plan,price:money(a.price,1),support:a.support||'',status:'pending',version:id(),created:now(),checks:[false,false,false]})
- }else if(['review','grant','rates','settle','suspend'].includes(op)){
+ }else if(['review','grant','revoke','rates','settle','suspend'].includes(op)){
   check(admin,'Нужен вход администратора')
   if(op==='review'){
    const q=formFor(a.author)
@@ -163,6 +167,7 @@ function operate(user,a={},ticket=''){
    check(c?.visible&&one('SELECT id FROM people WHERE id=?',a.uid)&&a.uid!==c.owner,'Проверь ID зарегистрированного участника')
    c.members[a.uid]=Math.max(now(),c.members[a.uid]||0)+30*day;saveClub(c)
   }
+  if(op==='revoke'){check(c&&a.uid!==c.owner);delete c.members[a.uid];c.editors=(c.editors||[]).filter(x=>x!==a.uid);c.moderators=(c.moderators||[]).filter(x=>x!==a.uid);saveClub(c)}
   if(op==='rates')run('UPDATE config SET fee=?,percent=? WHERE id=1',money(a.fee),money(a.percent,0,100))
   if(op==='settle'){
    check(['paid','rejected'].includes(a.status))
@@ -171,9 +176,10 @@ function operate(user,a={},ticket=''){
   }
   run('INSERT INTO audit VALUES(?,?,?,?)',u,op,JSON.stringify({author:a.author,id:a.id,status:a.status,uid:a.uid,club:a.club}),now())
  }else if(op==='withdraw'){
-  const amount=money(a.amount,1)
+  const amount=money(a.amount,1000)
   check(mine&&amount<=balance(u),'Недостаточно доступных средств')
-  run('INSERT INTO withdrawals VALUES(?,?,?,?,?,NULL)',id(),u,amount,'pending',now())
+  const payout=id(),wallet=fx.wallet(a.wallet)
+  run('INSERT INTO withdrawals VALUES(?,?,?,?,?,NULL)',payout,u,amount,'pending',now());run('INSERT INTO ct_payout_wallets VALUES(?,?)',payout,wallet)
  }else if(op==='price'){
   check(mine?.visible);mine.price=money(a.price,1);saveClub(mine)
  }else if(op==='start'||op==='stop'){
@@ -181,16 +187,18 @@ function operate(user,a={},ticket=''){
   if(op==='start'){
    check(!liveFor(c),'Сначала заверши текущий эфир')
    const external=url(a.url)
-   onAir.set(c.id,{title:txt(a.title),url:external,id:id(),seq:0,parts:[],until:now()+(external?6*3600000:25000)})
+   check(external||[...onAir.values()].filter(v=>!v.url&&v.until>now()).length<3,'Все места для встроенных эфиров заняты')
+   const eventId=a.eventId||'';check(!eventId||c.posts.some(p=>p.id===eventId&&p.type==='events'&&fx.published(p)),'Встреча не найдена')
+   onAir.set(c.id,{title:txt(a.title),url:external,id:id(),seq:0,parts:[],viewers:new Map(),eventId,until:now()+(external?6*3600000:25000)})
   }else onAir.delete(c.id)
  }else if(op!=='load'){
   check(active(u,c))
   check(['post','read','toggle','publish','delete'].includes(op))
   for(const [k,v] of Object.entries(a))if(k!=='file'&&k!=='draft')check(typeof v==='string'&&v.length<=8000)
   if(a.file){
-   check(c.owner===u&&op==='post')
+   check((c.owner===u||fx.isEditor(u,c))&&op==='post')
    const raw=a.file.url.split(',')[1]
-   check(typeof raw==='string'&&raw.length<=41943040,'Файл слишком большой')
+   check(typeof raw==='string'&&/^[A-Za-z0-9+/=]+$/.test(raw)&&raw.length<=41943040,'Файл слишком большой')
    const type=/^(image\/(png|jpeg|webp|gif)|audio\/(mpeg|ogg|wav|mp4|webm)|video\/(mp4|webm))$/.test(a.file.type)?a.file.type:'application/octet-stream'
    const fid=id()
    run('INSERT INTO files VALUES(?,?,?,?)',fid,c.id,type,Buffer.from(raw,'base64'))
@@ -203,11 +211,13 @@ function operate(user,a={},ticket=''){
  }
  const directory=clubs.filter(x=>x.visible).map(x=>{
   const live=liveFor(x),sales=one('SELECT count(*) AS n FROM sales WHERE author=? AND paid=1',x.owner).n
-  return {id:x.id,name:x.name,about:x.about,price:x.price,sales,sub:!!active(u,x),live:live?{title:live.title,external:!!live.url,stream:x.owner===u?live.id:undefined}:null}
+  return {id:x.id,name:x.name,logo:x.logo||'',about:x.about,price:x.price,sales,sub:!!active(u,x),live:live?{title:live.title,external:!!live.url,viewers:[...live.viewers.values()].filter(t=>t>now()).length,eventId:live.eventId,stream:x.owner===u?live.id:undefined}:null}
  }).sort((x,y)=>y.sales-x.sales||x.name.localeCompare(y.name,'ru'))
  return {user:{...user,role,ads:!!one('SELECT ads FROM people WHERE id=?',u).ads},application:formFor(u),directory,
-  config:cfg(),available:balance(u),withdrawals:all('SELECT * FROM withdrawals WHERE author=? ORDER BY created DESC',u),
-  clubs:clubs.filter(x=>active(u,x)).map(x=>x.owner===u?x:{...x,members:{[u]:x.members[u]},posts:x.posts.filter(p=>!p.draft)})}
+  config:cfg(),testAccess:process.env.CONTINENTAL_TEST_ACCESS!=='off',available:balance(u),withdrawals:fx.payouts(all('SELECT * FROM withdrawals WHERE author=? ORDER BY created DESC',u)),
+  finance:{...one('SELECT COALESCE(SUM(gross),0) AS gross,COALESCE(SUM(net),0) AS net FROM sales WHERE author=? AND paid=1',u),paid:one("SELECT COALESCE(SUM(amount),0) AS n FROM withdrawals WHERE author=? AND status='paid'",u).n,pending:one("SELECT COALESCE(SUM(amount),0) AS n FROM withdrawals WHERE author=? AND status='pending'",u).n},
+  trialOrders:all('SELECT id,club,created,expires FROM ct_test_orders WHERE uid=? ORDER BY created DESC',u),positions:all('SELECT club,post,seconds FROM ct_lesson_position WHERE uid=?',u),
+  clubs:clubs.filter(x=>active(u,x)).map(x=>x.owner===u?{...x,participants:Object.entries(x.members).filter(([id])=>id!==u).map(([id,until])=>({id,until,name:one('SELECT name FROM people WHERE id=?',id)?.name||'Участник',role:fx.isEditor(id,x)?'editor':fx.isMod(id,x)?'moderator':'member'}))}:{...x,editors:fx.isEditor(u,x)?[u]:[],moderators:fx.isMod(u,x)?[u]:[],members:{[u]:x.members[u]},posts:x.posts.filter(p=>fx.visible(p,u,x))})}
 }
 function update(u,action,ticket){
  db.exec('BEGIN IMMEDIATE')
@@ -222,16 +232,18 @@ createServer(async(req,res)=>{
  res.setHeader('Referrer-Policy','no-referrer')
  try{
   const path=req.url.split('?')[0]
+  check(req.method==='GET'||req.method==='POST','Метод недоступен')
   if(Object.hasOwn(assets,path)){
    let body=readFileSync(path==='/'?'platform.html':path.slice(1),'utf8')
    if(path==='/')body=body.replace('</head>','<meta name="server"><script src="https://telegram.org/js/telegram-web-app.js"></script></head>')
    res.writeHead(200,{'Content-Type':assets[path]+'; charset=utf-8'});return res.end(body)
   }
   if(path==='/health')return res.end('ok')
+  if(path==='/version'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({version:'pilot-2026-12-31'}))}
   if(path.startsWith('/file/')){
    const u=sessions.get(req.headers.cookie?.match(/(?:^|; )sid=([\w-]+)/)?.[1])
    check(u&&u.until>Date.now())
-   check(allClubs().some(c=>active(u.id,c)&&c.posts.some(p=>p.file?.url===path&&(!p.draft||u.id===c.owner))))
+   check(allClubs().some(c=>active(u.id,c)&&c.posts.some(p=>p.file?.url===path&&fx.visible(p,u.id,c))))
    const file=db.prepare('SELECT data,type FROM files WHERE id=?').get(path.slice(6))
    check(file)
    if(file.type==='application/octet-stream')res.setHeader('Content-Disposition','attachment')
