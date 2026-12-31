@@ -35,15 +35,15 @@ CREATE TABLE IF NOT EXISTS previews(uid TEXT,author TEXT,expires INTEGER,PRIMARY
 CREATE TABLE IF NOT EXISTS sales(ref TEXT PRIMARY KEY,author TEXT,uid TEXT,gross INTEGER,net INTEGER,paid INTEGER,created INTEGER);
 CREATE TABLE IF NOT EXISTS withdrawals(id TEXT PRIMARY KEY,author TEXT,amount INTEGER,status TEXT,created INTEGER,ref TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,fee INTEGER,percent INTEGER);
-INSERT OR IGNORE INTO config VALUES(1,0,0);
+INSERT OR IGNORE INTO config(id,fee,percent) VALUES(1,0,0);
 CREATE TABLE IF NOT EXISTS audit(uid TEXT,action TEXT,target TEXT,created INTEGER);`)
 const run=(q,...p)=>db.prepare(q).run(...p),one=(q,...p)=>db.prepare(q).get(...p),all=(q,...p)=>db.prepare(q).all(...p)
 const now=()=>Date.now(),id=()=>crypto.randomUUID()
 const staff=new Map(),failed=new Map(),onAir=new Map(),sessions=new Map()
 const allClubs=()=>all('SELECT data FROM clubs').map(x=>JSON.parse(x.data)).filter(x=>x.v===3)
-const saveClub=c=>run('INSERT OR REPLACE INTO clubs VALUES(?,?)',c.id,JSON.stringify(c))
+const saveClub=c=>run('INSERT INTO clubs(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',c.id,JSON.stringify(c))
 const formFor=u=>JSON.parse(one('SELECT data FROM forms WHERE id=?',u)?.data||'null')
-const saveForm=f=>run('INSERT OR REPLACE INTO forms VALUES(?,?)',f.id,JSON.stringify(f))
+const saveForm=f=>run('INSERT INTO forms(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',f.id,JSON.stringify(f))
 const roleFor=u=>u===ADMIN_ID?'admin':(process.env.SUPPORT_IDS||'').split(',').includes(u)?'support':''
 const active=(u,c)=>c&&c.visible&&(u===c.owner||c.members[u]>now())
 const money=(n,min=0,max=100000000)=>{check(/^\d+$/.test(String(n))&&+n>=min&&+n<=max,'Проверь сумму');return +n}
@@ -71,7 +71,6 @@ function chatValue(s){
  check(value.trim()&&!/(?:https?|ftp|tg:|www\.|@|:\/\/|[\p{L}\d-]+(?:\.|\[dot\]|\(dot\))[\p{L}]{2,}|(?:\d+\.){3}\d+)/u.test(compact),'В чате разрешён только текст без ссылок и упоминаний')
  return value
 }
-const chats=()=>all('SELECT id,name,body,created FROM messages ORDER BY id DESC LIMIT 100').reverse()
 const fx=installFeatures(db,{all,one,run,check,txt,url,money,now,active,saveClub,roleFor,chatValue})
 const liveFor=c=>{const x=onAir.get(c.id);return c.visible&&x&&x.until>now()?x:null}
 setInterval(()=>{
@@ -86,28 +85,16 @@ function operate(user,a={},ticket=''){
  if(!person&&op==='load')return {registration:true,name:user.name}
  if(!person){
   check(op==='register'&&a.terms===true,'Сначала зарегистрируйся через Telegram')
-  run('INSERT INTO people VALUES(?,?,?,?,?,?)',u,user.name,user.username,now(),a.ads===true?1:0,now())
+  run('INSERT INTO people(id,name,handle,joined,ads,changed) VALUES(?,?,?,?,?,?)',u,user.name,user.username,now(),a.ads===true?1:0,now())
  }
  if(person&&(person.name!==user.name||person.handle!==user.username))run('UPDATE people SET name=?,handle=? WHERE id=?',user.name,user.username,u)
  if(op==='unlock')return {ticket:unlock(u,a.password)}
  if(op==='logout'){staff.delete(ticket);return {locked:true}}
- if(op==='messages')return {messages:chats()}
- if(op==='chat'){
-  check(Object.keys(a).every(k=>['op','body'].includes(k)),'Вложения запрещены')
-  const last=one('SELECT created FROM messages WHERE uid=? ORDER BY id DESC LIMIT 1',u)
-  check(!last||now()-last.created>=1500,'Подожди пару секунд')
-  run('INSERT INTO messages(uid,name,body,created) VALUES(?,?,?,?)',u,user.name,chatValue(a.body),now())
-  run('DELETE FROM messages WHERE id <= (SELECT MAX(id)-3000 FROM messages)')
-  return {messages:chats()}
- }
- if(op==='hideMessage'){
-  check(support);run('DELETE FROM messages WHERE id=?',a.id)
-  run('INSERT INTO audit VALUES(?,?,?,?)',u,op,String(a.id),now());return {messages:chats()}
- }
+ const general=fx.generalChat(user,a,{admin,support,op});if(general)return general
  if(op==='staff'){
   check(support,'Войди по паролю повторно')
   const tasks=all('SELECT data FROM forms').map(x=>JSON.parse(x.data))
-  return {access,messages:chats(),tasks:admin?tasks:tasks.map(({name,status})=>({name,status})),
+  return {access,...fx.generalRows(u,support),tasks:admin?tasks:tasks.map(({name,status})=>({name,status})),
    people:admin?all('SELECT * FROM people ORDER BY joined DESC'):[],
    withdrawals:admin?fx.payouts(all('SELECT * FROM withdrawals ORDER BY created DESC')):[],config:cfg()}
  }
@@ -120,7 +107,7 @@ function operate(user,a={},ticket=''){
   const sub=active(u,c)
   if(live.url){check(sub,'Внешние трансляции доступны только подписчикам');return {url:live.url}}
   if(!live.parts.length)return {waiting:true}
-  if(op==='watch'&&!sub)run('INSERT OR IGNORE INTO previews VALUES(?,?,?)',u,c.owner,now()+300000)
+  if(op==='watch'&&!sub)run('INSERT OR IGNORE INTO previews(uid,author,expires) VALUES(?,?,?)',u,c.owner,now()+300000)
   const expires=sub?null:one('SELECT expires FROM previews WHERE uid=? AND author=?',u,c.owner)?.expires
   if(!sub&&!(expires>now()))return {locked:true}
   live.viewers.set(u,now()+12000)
@@ -176,12 +163,13 @@ function operate(user,a={},ticket=''){
    check(!ref||/^[a-f0-9]{64}$/.test(ref),'Укажи TXID перевода из 64 шестнадцатеричных символов')
    check(run("UPDATE withdrawals SET status=?,ref=? WHERE id=? AND status='pending'",a.status,ref,a.id).changes,'Заявка уже обработана')
   }
-  run('INSERT INTO audit VALUES(?,?,?,?)',u,op,JSON.stringify({author:a.author,id:a.id,status:a.status,uid:a.uid,club:a.club}),now())
+  run('INSERT INTO audit(uid,action,target,created) VALUES(?,?,?,?)',u,op,JSON.stringify({author:a.author,id:a.id,status:a.status,uid:a.uid,club:a.club}),now())
  }else if(op==='withdraw'){
   const amount=money(a.amount,1000)
   check(mine&&amount<=balance(u),'Недостаточно доступных средств')
   const payout=id(),wallet=fx.wallet(a.wallet)
-  run('INSERT INTO withdrawals VALUES(?,?,?,?,?,NULL)',payout,u,amount,'pending',now());run('INSERT INTO ct_payout_wallets VALUES(?,?)',payout,wallet)
+  if(all('PRAGMA table_info(withdrawals)').some(x=>x.name==='wallet'))run('INSERT INTO withdrawals(id,author,amount,status,created,ref,wallet) VALUES(?,?,?,?,?,NULL,?)',payout,u,amount,'pending',now(),wallet)
+  else run('INSERT INTO withdrawals(id,author,amount,status,created,ref) VALUES(?,?,?,?,?,NULL)',payout,u,amount,'pending',now());run('INSERT INTO ct_payout_wallets VALUES(?,?)',payout,wallet)
  }else if(op==='price'){
   check(mine?.visible);mine.price=money(a.price,1);saveClub(mine)
  }else if(op==='start'||op==='stop'){
@@ -203,11 +191,11 @@ function operate(user,a={},ticket=''){
    check(typeof raw==='string'&&/^[A-Za-z0-9+/=]+$/.test(raw)&&raw.length<=41943040,'Файл слишком большой')
    const type=/^(image\/(png|jpeg|webp|gif)|audio\/(mpeg|ogg|wav|mp4|webm)|video\/(mp4|webm))$/.test(a.file.type)?a.file.type:'application/octet-stream'
    const fid=id()
-   run('INSERT INTO files VALUES(?,?,?,?)',fid,c.id,type,Buffer.from(raw,'base64'))
+   run('INSERT INTO files(id,club,type,data) VALUES(?,?,?,?)',fid,c.id,type,Buffer.from(raw,'base64'))
    a.file={type,url:'/file/'+fid}
   }
   apply(clubs,user,a)
-  run('INSERT OR REPLACE INTO users VALUES(?,?)',u,JSON.stringify(user.state))
+  run('INSERT INTO users(id,state) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state',u,JSON.stringify(user.state))
   saveClub(c)
   if(['post','delete'].includes(op))for(const {id:fid} of all('SELECT id FROM files WHERE club=?',c.id))if(!c.posts.some(x=>x.file?.url==='/file/'+fid))run('DELETE FROM files WHERE id=?',fid)
  }

@@ -371,19 +371,35 @@ async function loadPanel(){
  try{panel=await request({op:'staff'})}catch(err){ticket='';panel=null;notify(err.message)}
  page='staff';render();scrollTo(0,0)
 }
-const messages=(l,mod=false)=>l.map(m=>`<article class="card"><small>${e(m.name)} · ${stamp(m.created)}</small><p>${e(m.body)}</p>${mod?nav('hide/'+m.id,'Удалить сообщение'):''}</article>`).join('')||empty('Начни разговор')
-const chatView=()=>`<small>Только текст. Ссылки, упоминания и вложения запрещены.</small><div class="stack thread" id="thread"></div><form data-op="chat" class="row"><input name="body" autocomplete="off" maxlength="800" required placeholder="Написать сообщение">${btn('Отправить')}</form>`
-function updateThread(l){
+function messages(l,mod=false){
+ return l.map(m=>{
+  const action=(op,label)=>`<button type="button" class="action" data-general-op="${op}" data-mid="${m.id}">${label}</button>`
+  const actions=(m.mine?action('chatEdit','Изменить'):'')+(mod||m.mine?action('chatDelete','Удалить'):'')+(mod?action(m.meta?.pinned?'chatUnpin':'chatPin',m.meta?.pinned?'Открепить':'Закрепить')+action('chatMute','Ограничить')+action('chatUnmute','Снять ограничение'):'')
+  return `<article class="card" data-general-message="${m.id}"><small>${e(m.name)} · ${stamp(m.created)}${m.meta?.edited?' · изменено':''}</small><p>${e(m.body)}</p>${actions?`<details><summary>Действия</summary><div class="row">${actions}</div></details>`:''}</article>`
+ }).join('')||empty('Начни разговор')
+}
+const chatView=()=>`<small>Только текст. Ссылки, упоминания и вложения запрещены.</small><div id="general-pins"></div><div class="stack thread" id="thread"></div><form data-op="chat" class="row"><input name="body" autocomplete="off" maxlength="800" required placeholder="Написать сообщение">${btn('Отправить')}</form>`
+function updateThread(d){
  const el=$('#thread');if(!el)return
  const end=el.scrollHeight-el.scrollTop-el.clientHeight<50
- el.innerHTML=messages(l)
+ el.innerHTML=messages(d.messages,d.moderator)
+ const pins=$('#general-pins');if(pins)pins.innerHTML=(d.pins||[]).map(p=>`<div class="card"><small>ЗАКРЕПЛЕНО</small><p>${e(p.body)}</p></div>`).join('')
  if(end)el.scrollTop=el.scrollHeight
 }
 function refreshChat(){
  clearInterval(chatTimer)
- const refresh=()=>request({op:'messages'}).then(d=>updateThread(d.messages)).catch(err=>{clearInterval(chatTimer);notify(err.message)})
+ const refresh=()=>request({op:'messages'}).then(updateThread).catch(err=>{clearInterval(chatTimer);notify(err.message)})
  refresh();chatTimer=setInterval(refresh,4000)
 }
+document.addEventListener('click',async ev=>{
+ const b=ev.target.closest('button[data-general-op]');if(!b)return
+ const op=b.dataset.generalOp,a={op,id:Number(b.dataset.mid)}
+ if(op==='chatEdit'){const original=b.closest('[data-general-message]').querySelector('p').textContent;const value=prompt('Изменить сообщение',original);if(value===null)return;a.body=value}
+ if(op==='chatDelete'&&!confirm('Удалить сообщение?'))return
+ if(op==='chatMute'){const value=prompt('Ограничить участника на сколько минут?','60');if(value===null)return;a.minutes=Number(value)}
+ b.disabled=true
+ try{const d=await request(a);if(page==='staff')await loadPanel();else updateThread(d)}catch(err){notify(err.message)}finally{b.disabled=false}
+})
 function streams(){
  return `<div id="player" class="stack"></div>${nav('streams','Обновить список')}<small>Для встроенных эфиров доступны 5 минут с первого запуска у каждого автора. Внешние площадки открываются подписчикам.</small>`+
  (data.directory.filter(x=>x.live).map(x=>`<div class="card"><b class="risk">● LIVE · ${e(x.name)}</b><h3>${e(x.live.title)}</h3><small>${x.live.viewers||0} зрителей · ${x.live.external?'Внешний сервис':'В CONTINENTAL'} · ${fee(x.price)} за 30 дней</small>${x.live.external&&!x.sub?testPaymentButton(x):nav('watch/'+x.id,x.sub?'Смотреть эфир':'Пробный просмотр · 5 мин')}</div>`).join('')||empty('Сейчас никто не ведёт эфир'))
@@ -821,7 +837,7 @@ document.onsubmit=async ev=>{
  const f=ev.target,b=ev.submitter||f.querySelector('button'),a={...Object.fromEntries(new FormData(f)),...f.dataset}
  try{
   b.disabled=true
-  if(a.op==='chat'){const r=await request(a);f.reset();updateThread(r.messages);$('#thread').scrollTop=$('#thread').scrollHeight;return}
+  if(a.op==='chat'){const r=await request(a);f.reset();updateThread(r);$('#thread').scrollTop=$('#thread').scrollHeight;return}
   if(a.op==='unlock'){
    ticket=(await request(a)).ticket;f.reset();clearTimeout(lockTimer)
    lockTimer=setTimeout(()=>{ticket='';panel=null;if(page==='staff')render()},900000)
