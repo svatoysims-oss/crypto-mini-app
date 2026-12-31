@@ -28,8 +28,10 @@ let user,clubs,c,page='clubs',query='',week=0,selected='',edit='',timer,data,pan
 function notify(msg){let el=$('#toast');el.textContent=msg;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>el.hidden=true,3300)}
 async function request(action){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init:tg?.initData,action,ticket})})
+ const type=r.headers.get('content-type')||''
+ if(!type.includes('application/json'))throw Error('Сервер CONTINENTAL недоступен: /api вернул не JSON (HTTP '+r.status+'). Необходимо запустить Node.js на домене приложения.')
  const d=await r.json()
- if(!r.ok)throw Error(d.error)
+ if(!r.ok)throw Error(d.error||'Ошибка сервера')
  return d
 }
 async function api(action){
