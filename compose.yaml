@@ -1,0 +1,21 @@
+name: continental
+services:
+  web:
+    image: node:24-alpine
+    working_dir: /app
+    command: node server.mjs
+    user: node
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB: /home/node/data/clubs.sqlite
+    ports:
+      - "127.0.0.1:3180:8080"
+    volumes:
+      - ./:/app:ro
+      - ./data:/home/node/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
