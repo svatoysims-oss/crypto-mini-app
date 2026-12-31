@@ -66,3 +66,4 @@ function apply(clubs,user,a){
  default:throw Error('Неизвестное действие')
  }
 }
+if(typeof module!=='undefined')module.exports={apply,check}
