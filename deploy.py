@@ -26,7 +26,7 @@ DOMAIN = "https://continental-app.duckdns.org/"
 REPO = "https://raw.githubusercontent.com/svatoysims-oss/crypto-mini-app/"
 VERSION = 'continental-2026-12-31-r2'
 PILOT_APP = '04c7f1ee64918111cd8dd3858816b7d237bbcbe9e651289450a266f2a99a2b79'
-REV = "44e0b35a599b9887d1d35a877aaafc78867a1186"
+REV = "b56a2d99a4fc241d7f5784bf4e08d7869bd25530"
 FILES = {
     "app.js": "58ef902e92fd18c508019a0fee8f4bbb992dc7a016d23344e4dbce4fdc314ec2",
     "model.js": "8734ec8929384fc735c9fe6391aa16c1deb093b8a62fa1b670ec70564a7cd8af",
