@@ -76,4 +76,33 @@ def exercise(rollback=False,unknown=False):
 exercise()
 exercise(rollback=True)
 exercise(unknown=True)
-print('Deployment preflight, backup, rollback and refusal on unknown schema passed.')
+def exercise_fallback():
+    legacy=b'legacy app'
+    script=b'legacy patch'
+    called=[]
+    def digest(raw):
+        if raw==legacy:return "59c9e1afcb57b8172c7ea2a7997c34b8614e432c1184daa186b56b3c4f0037d1"
+        if raw==script:return "1c9dd59d33e5d2d7e81e5e7bfc190dc0a7790fa843102ed7d3ab7d80d9da6c49"
+        return actual(raw)
+    def request(url):
+        return legacy if url.startswith(d.DOMAIN) else script
+    def run_path(path):
+        assert Path(path).read_bytes()==script
+        return {'main':lambda:called.append('patch')}
+    actual=d.digest
+    with patch.object(d,'digest',digest),patch.object(d,'request',request),patch.object(d.runpy,'run_path',run_path):
+        assert d.safe_fallback('legacy schema')
+    assert called==['patch']
+    with patch.object(d,'request',lambda _: b'unknown version'):
+        assert not d.safe_fallback('unknown schema')
+    with patch.object(d,'digest',digest),patch.object(d,'request',lambda url: legacy if url.startswith(d.DOMAIN) else b'tampered patch'),patch.object(d.runpy,'run_path',run_path):
+        try:
+            d.safe_fallback('legacy schema')
+        except d.Blocked:
+            pass
+        else:
+            raise AssertionError('tampered patch accepted')
+    assert called==['patch']
+
+exercise_fallback()
+print('Deployment preflight, backup, rollback, schema refusal and guarded fallback passed.')

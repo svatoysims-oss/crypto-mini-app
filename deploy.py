@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import sqlite3
 import subprocess
@@ -21,12 +22,12 @@ from pathlib import Path, PurePosixPath
 
 DOMAIN = "https://continental-app.duckdns.org/"
 REPO = "https://raw.githubusercontent.com/svatoysims-oss/crypto-mini-app/"
-REV = "5659ed51b9fc6c46b3aae74cadcf0b44517060ca"
+REV = "44e0b35a599b9887d1d35a877aaafc78867a1186"
 FILES = {
-    "app.js": "9b3dd3e944b703ea7943c7c97b16b0c1cbdc66ca0c44d7dad677da1b4f78c20b",
+    "app.js": "04c7f1ee64918111cd8dd3858816b7d237bbcbe9e651289450a266f2a99a2b79",
     "model.js": "8734ec8929384fc735c9fe6391aa16c1deb093b8a62fa1b670ec70564a7cd8af",
-    "server.mjs": "1d6496cf8fee65f15a0a465f53debfeb651772f1300c62179521aced2dea83f5",
-    "features.mjs": "ad3ca1e66de427529aa567d11188f50e20a563637dd7decd8c6ad8a6e6b508c9",
+    "server.mjs": "4123ddd3c03705834a924fcc30983e08a73a878294f778245424ea7bc8149ea8",
+    "features.mjs": "9546b8175fd23f9d286a6aad47a790b452c1e3f8569e49ebd59907ac367c485d",
     "style.css": "b13a9538986235fc89e60a9688bfac38f6d24bfacb948f65eed2ae73da803855",
     "platform.html": "603a30fc6db8108027e4ae2cd0bd11cab2be7edf50ea21da92332f67856e2a2d"
 }
@@ -53,10 +54,19 @@ SCHEMA = {
     "ct_test_orders": "id club uid created expires mode",
     "ct_payout_wallets": "id wallet",
     "ct_lesson_position": "club post uid seconds",
+    "ct_general_meta":"mid edited pinned",
+    "ct_general_mutes":"uid until",
 }
 
 class Blocked(Exception):
     pass
+
+class MigrationRequired(Blocked):
+    pass
+
+def migrate_required(cond, reason):
+    if not cond:
+        raise MigrationRequired(reason)
 
 def require(cond, reason):
     if not cond:
@@ -168,22 +178,32 @@ def inspect_database(db):
     with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=20) as con:
         require(con.execute("PRAGMA quick_check").fetchone() == ("ok",), "SQLite: проверка целостности не пройдена.")
         tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+        def report():
+            for name in sorted(tables):
+                ident='"'+name.replace('"','""')+'"'
+                columns=[v[1] for v in con.execute("PRAGMA table_info("+ident+")")]
+                count=con.execute("SELECT count(*) FROM "+ident).fetchone()[0]
+                print("SCHEMA",name,"|",",".join(columns),"|",count,flush=True)
+        report()
         required = {k for k in SCHEMA if not k.startswith("ct_")}
-        require(required <= tables, "Отсутствуют базовые таблицы: " + ", ".join(sorted(required-tables)))
+        migrate_required(required <= tables, "Отсутствуют базовые таблицы: " + ", ".join(sorted(required-tables)))
         for name in sorted(tables & SCHEMA.keys()):
             cols = [v[1] for v in con.execute("PRAGMA table_info(" + json.dumps(name) + ")")]
-            require(cols == SCHEMA[name].split(), "Другая схема таблицы " + name + ": " + ", ".join(cols))
+            expected = set(SCHEMA[name].split())
+            extras = set(cols)-expected
+            allowed = {"wallet"} if name=="withdrawals" else {"id"} if name=="audit" else set()
+            migrate_required(expected<=set(cols) and extras<=allowed, "Другая схема таблицы " + name + ": " + ", ".join(cols))
         unknown = []
         for name in sorted(tables - SCHEMA.keys()):
             quoted = '"' + name.replace('"','""') + '"'
             if con.execute("SELECT 1 FROM " + quoted + " LIMIT 1").fetchone():
                 unknown.append(name)
-        require(not unknown, "Нужна миграция заполненных таблиц: " + ", ".join(unknown))
+        migrate_required(not unknown, "Нужна миграция заполненных таблиц: " + ", ".join(unknown))
         for (row,) in con.execute("SELECT data FROM clubs"):
             c = json.loads(row)
             require(isinstance(c,dict) and c.get("v")==3 and isinstance(c.get("members"),dict) and isinstance(c.get("posts"),list),
                     "Найден несовместимый формат клуба.")
-            require(not c.get("chat"), "В клубе хранится старый встроенный чат, нужна миграция.")
+            migrate_required(not c.get("chat"), "В клубе хранится старый встроенный чат, нужна миграция.")
         for (row,) in con.execute("SELECT state FROM users"):
             require(isinstance(json.loads(row),dict), "Найден несовместимый профиль.")
         return {k: con.execute("SELECT count(*) FROM " + k).fetchone()[0] for k in ("people","clubs","files","sales","withdrawals")}
@@ -243,8 +263,8 @@ def main():
     # Guard against dropping extra operations exposed by a locally modified backend.
     pattern=r"\bop\s*===\s*['\"]([A-Za-z][A-Za-z0-9]+)['\"]"
     missing=set(re.findall(pattern,src))-set(re.findall(pattern,(new["server.mjs"]+new["features.mjs"]).decode()))
-    missing-= {"testSubscription","continentalTestAccess","clubChatLoad","clubChatSend","clubChatReact","clubChatEdit","clubChatDelete","clubChatPin","clubChatUnpin","clubChatMute","clubChatUnmute","channelVote","channelStats"}
-    require(not missing,"Есть неизвестные операции старого сервера: "+", ".join(sorted(missing)))
+    missing-= {"chatAudit","chatDelete","chatEdit","chatMute","chatPin","chatPins","chatUnmute","chatUnpin","testSubscription","continentalTestAccess","clubChatLoad","clubChatSend","clubChatReact","clubChatEdit","clubChatDelete","clubChatPin","clubChatUnpin","clubChatMute","clubChatUnmute","channelVote","channelStats"}
+    migrate_required(not missing,"Есть неизвестные операции старого сервера: "+", ".join(sorted(missing)))
     counts=inspect_database(db)
     size=db.stat().st_size+sum(p.stat().st_size for p in [Path(str(db)+"-wal")] if p.is_file())
     require(shutil.disk_usage("/root").free>max(100*1024*1024,size*2), "Недостаточно места для резервной копии.")
@@ -294,12 +314,34 @@ def main():
     print("CONTINENTAL ОБНОВЛЁН. Проверены /health, /version, app.js.",flush=True)
     print("Закрой и снова открой Mini App. Реальные платежи выключены.",flush=True)
 
+def safe_fallback(reason):
+    print("ПОЛНОЕ ОБНОВЛЕНИЕ ОТЛОЖЕНО: "+reason,flush=True)
+    live=digest(request(DOMAIN+"app.js"))
+    if live!="59c9e1afcb57b8172c7ea2a7997c34b8614e432c1184daa186b56b3c4f0037d1":
+        print("Действующая версия сохранена; нужна дополнительная миграция.",flush=True)
+        return False
+    print("Пробуем точечное обновление редактора и тестового доступа с сохранением старого сервера и таблиц.",flush=True)
+    raw=request(REPO+"d48869612684548b9d40da4f590ebf091cbf9415/duckdns/install.py")
+    require(digest(raw)=="1c9dd59d33e5d2d7e81e5e7bfc190dc0a7790fa843102ed7d3ab7d80d9da6c49","Не пройдена проверка резервного установщика.")
+    with tempfile.TemporaryDirectory(prefix="continental-patch-") as folder:
+        file=Path(folder)/"legacy_patch.py"
+        file.write_bytes(raw)
+        # The old helper's main() uses our already-held deployment lock.
+        module=runpy.run_path(str(file))
+        module["main"]()
+    print("ЧАСТИЧНОЕ ОБНОВЛЕНИЕ: редактор и тестовый доступ установлены. Остальные функции старого сервера сохранены. Для полной сборки нужна миграция базы.",flush=True)
+    return True
+
 if __name__=="__main__":
     try:
         require(os.geteuid()==0,"Запусти от root или через sudo.")
         with open("/root/.continental-update.lock","a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-            main()
+            try:
+                main()
+            except MigrationRequired as exc:
+                if not safe_fallback(str(exc)):
+                    raise SystemExit(1)
     except Blocked as exc:
         print("ОСТАНОВЛЕНО: "+str(exc),flush=True)
         raise SystemExit(1)
