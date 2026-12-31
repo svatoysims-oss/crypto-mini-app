@@ -1,5 +1,4 @@
 const $=q=>document.querySelector(q),app=$('#app'),tg=window.Telegram?.WebApp
-const demo=!document.querySelector('meta[name=server]')
 const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const paths={
 brand:'M21 8a9 9 0 1 0 0 8M1 16Q8 9 23 9M4 17Q10 12 21 11',
@@ -25,56 +24,37 @@ const link=(url,title)=>`<a class="action" href="${e(url)}" target="_blank" rel=
 const date=t=>new Date(t).toLocaleDateString('ru',{day:'numeric',month:'long'})
 const stamp=t=>date(t)+' · '+new Date(t).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})
 const empty=(s='Публикаций пока нет')=>`<div class="empty">${s}</div>`
-const key='continental-demo-v2'
-let user,clubs,c,page='clubs',query='',week=0,selected='',edit='',timer
+let user,clubs,c,page='clubs',query='',week=0,selected='',edit='',timer,data,panel,ticket='',stream,recording,watching,chatTimer,watchTimer,stopTimer
 function notify(msg){let el=$('#toast');el.textContent=msg;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>el.hidden=true,3300)}
+async function request(action){
+ const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init:tg?.initData,action,ticket})})
+ const d=await r.json()
+ if(!r.ok)throw Error(d.error)
+ return d
+}
 async function api(action){
- if(demo){
-  if(!user){
-   const data=JSON.parse(localStorage.getItem(key)||'null')
-   clubs=data?.clubs||demoData()
-   user=data?.user||{id:'1',name:'Алексей',state:{}}
-   if(!data)clubs.forEach((x,i)=>user.state[x.id]=Date.now()-([3,0,1,0,0,0,2,0][i]+1.5)*3600000)
-  }
-  if(action)apply(clubs,user,action)
-  localStorage.setItem(key,JSON.stringify({clubs,user}))
- }else{
-  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init:tg?.initData,action})})
-  const data=await r.json()
-  if(!r.ok)throw Error(data.error)
-  user=data.user;clubs=data.clubs
- }
+ data=await request(action)
+ user=data.user;clubs=data.clubs||[]
  c=clubs.find(x=>x.id===c?.id)
 }
-const owner=x=>user.admin||x.owner===user.id
+const owner=x=>x.owner===user.id
 const active=x=>x.members[user.id]>Date.now()
 const posts=x=>x.posts.filter(p=>!p.draft)
 function logo(x){
- const i=['ARCANIX VIP','NORTH TRADE','ATLAS CLUB','MERIDIAN','VECTOR CLUB','PRIME INVEST','ORBIT CAPITAL','PULSE'].indexOf(x.name)
- const art=[
- '<path d="M9 24Q31 1 55 24Q31 6 9 24" fill="#ffde85"/><text x="32" y="45" text-anchor="middle" fill="#ffe397" font-family="Georgia" font-size="23">ARC</text>',
- '<path fill="white" d="M3 47L20 25l5 4 10-14 26 31-23-17 2 8-8-5-16 14 6-14z"/>',
- '<g fill="none" stroke="white" stroke-width="2"><circle cx="32" cy="32" r="21"/><ellipse cx="32" cy="32" rx="10" ry="21"/><path d="M11 32h42M14 21q18 8 36 0M14 43q18-8 36 0M32 11v42"/></g>',
- '<path fill="white" d="M5 35Q32 2 59 35Q32 13 5 35M4 43Q32 16 60 43Q32 26 4 43M11 48Q32 30 53 48Q32 37 11 48"/>',
- '<path fill="#31afff" d="M7 14h12l13 23 13-23h12L36 51h-8z"/>',
- '<path fill="white" d="M19 51V14h19a12 12 0 0 1 0 24h-8v-8h7a4 4 0 0 0 0-8H27v29z"/>',
- '<g stroke="white" fill="none" stroke-width="3" transform="rotate(-35 32 32)"><circle cx="32" cy="32" r="17"/><ellipse cx="32" cy="32" rx="28" ry="8"/></g>',
- '<path stroke="white" stroke-width="3" fill="none" d="M5 33h13l7-16 10 30 7-19 4 5h13"/>']
- return `<span class="logo" style="--color:${['#30291c','#066aff','#06e0cd','#7246ee','#13498c','#ed4353','#b66d29','#20b28f'][i]||'#27659c'}">${x.logo?`<img alt="" src="${e(x.logo)}">`:i<0?e(x.name.slice(0,2).toUpperCase()):`<svg viewBox="0 0 64 64">${art[i]}</svg>`}</span>`
+ return `<span class="logo" style="--color:#236e9e">${e(x.name.slice(0,2).toUpperCase())}</span>`
 }
 const status='<span class="status"><span>Активна</span></span>'
 function list(){
  return clubs.filter(x=>active(x)&&x.name.toLowerCase().includes(query.toLowerCase().trim())).map(x=>{
  const n=posts(x).filter(p=>p.date>(user.state[x.id]||0)).length
- return nav('club/'+x.id,logo(x)+`<span class="copy"><b>${e(x.name)}</b>${status}<small>Продление: ${date(x.members[user.id])}</small></span><span class="end">${n?`<span class="count">${n}</span>`:''}${icon('right')}</span>`,'club')
+ return nav('club/'+x.id,logo(x)+`<span class="copy"><b>${e(x.name)}</b>${status}<small>Доступ до ${date(x.members[user.id])}</small></span><span class="end">${n?`<span class="count">${n}</span>`:''}${icon('right')}</span>`,'club')
  }).join('')||empty(query?'Клубы не найдены':'У вас пока нет клубов')
 }
-const academy=['Сформулируй тему клуба и опиши, кому он полезен.','Создай клуб и добавь контакт поддержки в настройках.','Подготовь приветствие в разделе «Информация».','Загрузи первый урок и запланируй встречу.','Выдай участнику доступ по Telegram ID и проверь чат.']
+const academy=['Сформулируй тему клуба и опиши, кому он полезен.','Укажи название клуба и контакт поддержки в заявке.','Подготовь приветствие в разделе «Информация».','Загрузи первый урок и запланируй встречу.','После одобрения проверь, как выглядит клуб, и открой общий чат.']
 const count=(prefix,n)=>Array.from({length:n},(_,i)=>user.state[prefix+i]).filter(Boolean).length
 function home(){
- let n=clubs.filter(active).length,a=count('academy',5),d=n%10
- const plural=n%100>=11&&n%100<=14?'активных подписок':d===1?'активная подписка':d>=2&&d<=4?'активные подписки':'активных подписок'
- return `<h1>Мои клубы</h1><div class="eyebrow">${n} ${plural}</div>`+nav('academy',icon('learning')+`<span class="copy"><b>${a?'Продолжить обучение':'Создайте свой клуб'}</b><small>${a?`Пройдено ${a} из 5 · ${a*20}%`:user.state.trial?'Continental Academy':'7 дней бесплатно'}</small></span>`+icon('right'),'academy')+`<label class="search">${icon('analysis')}<input type="search" placeholder="Поиск по клубам" value="${e(query)}"></label><div class="stack" id="list">${list()}</div>`
+ const top=data.directory.filter(x=>x.sales>0).slice(0,10)
+ return `<h1>Мои клубы</h1><div class="eyebrow">Клубов с доступом · ${clubs.length}</div>`+nav('author',icon('learning')+`<span class="copy"><b>${data.application?'Кабинет автора':'Стать автором'}</b><small>CONTINENTAL · Академия</small></span>`+icon('right'),'academy')+`<label class="search">${icon('analysis')}<input type="search" placeholder="Поиск по клубам" value="${e(query)}"></label><div class="stack" id="list">${list()}</div><h2>Топ авторов</h2><div class="stack">${top.map(x=>catalog(x,true)).join('')||empty('Пока нет подтверждённых продаж')}</div><h2>Все авторы</h2><div class="stack">${data.directory.map(x=>catalog(x,false)).join('')||empty('Здесь появятся одобренные авторы')}</div>`
 }
 const steps=['Изучи правила клуба и условия доступа.','Посмотри вводный урок в «Обучении».','Открой аналитику, разборы и эфиры.','Запиши первое наблюдение в дневник сделок.','Задай вопрос ментору в чате.']
 const rules=['Уважай участников. Общайся без оскорблений и провокаций.','Не публикуй рекламу и ссылки без согласования.','Сохраняй конфиденциальность закрытых материалов и личных данных.','Обсуждай рынок и обучение в соответствующих разделах.','Принимай решения самостоятельно. Прибыль не гарантирована.']
@@ -107,33 +87,33 @@ function media(p){
  if(type.startsWith('video/')||/\.(mp4|webm)$/i.test(src))return `<video controls playsinline preload="metadata" src="${src}"></video>`
  return link(p.file?.url||p.url,p.file?'Скачать файл':p.type==='live'?'Присоединиться':'Открыть материал')
 }
-function chart(){
- return `<svg class="chart" viewBox="0 0 320 125">${[25,50,75,100].map(y=>`<path d="M0 ${y}h320" stroke="#26303b"/>`).join('')}${[93,84,89,76,63,67,59,45,59,70,61,53,39,48,57,47,42,31,38,27,18,28,40,51,60,53,46,32,26,19].map((y,i,a)=>{let b=a[i-1]||100;return `<g stroke="${y<b?'#38dcad':'#fa7585'}"><path d="M${15+i*10} ${Math.min(b,y)-5}v${10+Math.abs(b-y)}"/><path stroke-width="6" d="M${15+i*10} ${b}V${y}"/></g>`}).join('')}</svg>`
-}
 function card(p){
- return `<article class="card"><small>${e(c.name)} · ${stamp(p.date)}</small><h3>${e(p.title)}</h3>${p.chart?chart():''}<p>${e(p.body)}</p>${media(p)}${p.file&&p.url?link(p.url,'Открыть ресурс'):''}${p.type==='learning'?`<button class="action" data-toggle="${p.id}">${user.state[c.id+p.id]?'✓ Урок пройден':'Отметить пройденным'}</button>`:''}</article>`
+ return `<article class="card"><small>${e(c.name)} · ${stamp(p.date)}</small><h3>${e(p.title)}</h3>${p.signal?`<div class="card">Вход · ${p.signal.entry}<span class="risk">Стоп · ${p.signal.stop}</span><span class="done">Цель · ${p.signal.target}</span></div>`:''}<p>${e(p.body)}</p>${media(p)}${p.file&&p.url?link(p.url,'Открыть ресурс'):''}${p.type==='learning'?`<button class="action" data-toggle="${p.id}">${user.state[c.id+p.id]?'✓ Урок пройден':'Отметить пройденным'}</button>`:''}</article>`
 }
 const feed=l=>l.map(card).join('')||empty()
 function editor(){
  let p=c.posts.find(x=>x.id===edit)||{}
- const opts={...Object.fromEntries(Object.entries(labels).slice(0,5)),events:'Встреча по расписанию',live:'Прямой эфир',record:'Запись эфира'}
+ const opts={...Object.fromEntries(Object.entries(labels).slice(0,5)),events:'Встреча по расписанию',record:'Запись эфира'}
  return `<form class="card" data-op="post"><h3>${edit?'Изменить материал':'Новая публикация'}</h3><select name="type">${Object.entries(opts).map(([k,v])=>`<option value="${k}" ${p.type===k?'selected':''}>${v}</option>`).join('')}</select>
- <input name="title" maxlength="150" required placeholder="Заголовок" value="${e(p.title)}"><textarea name="body" rows="4" maxlength="8000" placeholder="Текст или описание">${e(p.body)}</textarea>
+ <section class="stack" id="signal" ${p.type==='trade'?'':'hidden'}>
+ <input name="symbol" placeholder="Тикер пары" value="${e(p.signal?.symbol)}">
+ <select name="side"><option>LONG</option><option ${p.signal?.side==='SHORT'?'selected':''}>SHORT</option></select>
+ ${['entry','stop','target'].map((k,i)=>`<label>${['Вход','Стоп','Цель'][i]}<input name="${k}" type="number" step="any" min="0" value="${p.signal?.[k]??''}"></label>`).join('')}</section>
+ <input name="title" maxlength="150" placeholder="Заголовок" ${p.type==='trade'?'hidden':'required'} value="${e(p.title)}"><textarea name="body" rows="4" maxlength="8000" placeholder="Текст или описание">${e(p.body)}</textarea>
  <input type="url" name="url" value="${e(p.url)}" placeholder="Ссылка на материал или эфир">
  <label>Фото, видео, аудио или файл<input type="file" name="upload"></label>
  <label id="time" ${p.type==='events'?'':'hidden'}>Дата и время встречи<input name="time" type="datetime-local" value="${p.time?new Date(p.time-new Date(p.time).getTimezoneOffset()*60000).toISOString().slice(0,16):''}"></label>
  <button class="action primary">Опубликовать</button><button class="action" value="draft">В черновики</button></form>
- <details class="card"><summary>Настройки клуба</summary><form data-op="settings">Приветствие<textarea name="about">${e(c.about)}</textarea>Telegram поддержки<input name="support" value="${e(c.support)}" placeholder="Имя без @">Реферальная ссылка BingX<input name="bing" type="url" value="${e(c.bing)}">Ссылка на логотип<input name="logo" type="url" value="${e(c.logo)}"><button class="action">Сохранить</button></form></details>
- <details class="card"><summary>Участники · ${Object.values(c.members).filter(t=>t>Date.now()).length} активных</summary><form data-op="grant"><input required name="uid" inputmode="numeric" placeholder="Telegram ID"><label>Дней доступа<input type="number" name="days" min="1" max="3650" value="30"></label><button class="action">Выдать или продлить</button>${Object.entries(c.members).map(([id,t])=>`<small>${e(id)} · до ${new Date(t).toLocaleDateString('ru')}</small>`).join('')}</form></details>
  <h2>Материалы · ${c.posts.length}</h2>`+c.posts.map(x=>`<div class="card"><small>${x.draft?'Черновик · ':''}${opts[x.type]}</small><b>${e(x.title)}</b><div class="row">${nav('edit/'+x.id,'Изменить','blue')}${x.draft?nav('publish/'+x.id,'Опубликовать','blue'):''}${nav('delete/'+x.id,'Удалить','muted')}</div></div>`).join('')
 }
 function view(){
  if(page==='clubs')return home()
- if(page==='academy')return checklist(academy,'academy')+(user.state.trial&&!user.admin?`<div class="card">Пробный период активирован до ${date(user.state.trial+7*day)}</div>`:`<form class="card" data-op="create"><h3>Создать клуб</h3><input required name="name" maxlength="45" placeholder="Название клуба"><button class="action primary">${user.admin?'Создать':'Начать 7 дней бесплатно'}</button></form>`)
- if(page==='profile'){
- let xp=Object.entries(user.state).filter(([k,v])=>v===true).length*20
- return `<div class="card"><div class="row">${icon('profile')}<div class="copy"><b>${e(user.name)}</b><small>Telegram ID · ${user.id}</small></div></div><div class="line">Уровень ${1+Math.floor(xp/400)}<span class="blue">${xp%400} / 400 XP</span></div><progress max="400" value="${xp%400}"></progress></div>${nav('academy','Continental Academy '+icon('right'),'link')}<h2>Мои подписки</h2>`+clubs.map(x=>nav('club/'+x.id,logo(x)+`<span class="copy"><b>${e(x.name)}</b><small>${active(x)?'До '+new Date(x.members[user.id]).toLocaleDateString('ru'):'Нет активной подписки'}</small></span>`+icon('right'),'link')).join('')+(demo?'<small>Демонстрационный режим. Изменения видны только в этом браузере. Не добавляй личные данные.</small>':'')
- }
+ if(page==='profile')return profile()
+ if(page==='author')return author()
+ if(page==='streams')return streams()
+ if(page==='chat')return chatView()
+ if(page==='staff')return employees()
+ if(page==='studio')return studio()
  const all=posts(c),of=k=>all.filter(p=>p.type===k)
  switch(page){
  case 'club':return `<div class="club">${logo(c)}<span class="copy"><b>${e(c.name)}</b><span class="status">Доступ открыт</span></span>${owner(c)?nav('edit','Редактор','blue'):''}</div>`+tiles(0,7)+'<h2>Последние публикации</h2>'+(all.filter(x=>x.type!=='events').slice(0,5).map(x=>nav(x.type==='record'||x.type==='live'?'events':x.type,icon(x.type==='record'||x.type==='live'?'events':x.type,color(x.type))+`<span class="copy"><b>${e(x.title)}</b><small>${stamp(x.date)}</small></span>`+icon('right'),'link')).join('')||empty())
@@ -143,21 +123,22 @@ function view(){
  case 'support':return c.support?`<div class="card"><h3>Администратор ${e(c.name)}</h3><p>@${e(c.support)}</p>${link('https://t.me/'+c.support,'Написать в Telegram')}</div>`:nav('chat','Задать вопрос в чате')
  case 'schedule':return calendar()
  case 'learning':return (of(page).length?progress(of(page).filter(x=>user.state[c.id+x.id]).length,of(page).length):'')+feed(of(page))
- case 'events':return nav('schedule',icon('schedule')+'Расписание эфиров')+(of('live').length?'<h2>🔴 Сейчас в эфире</h2>'+feed(of('live')):'<small>Сейчас нет активных эфиров</small>')+'<h2>Записи эфиров</h2>'+feed(of('record'))
- case 'trade':return (c.bing?link(c.bing,'BingX · партнёрская ссылка'):'')+feed(of(page))
- case 'edit':return owner(c)?editor():''
- case 'chat':return `<form data-op="chat"><textarea name="body" required maxlength="2000" placeholder="Сообщение клубу"></textarea><button class="action primary">Отправить</button></form>${nav('chat','Обновить сообщения','blue')}`+(c.chat.slice().reverse().map(m=>`<div class="card"><small>${e(m.name)} · ${stamp(m.date)}</small><p>${e(m.body)}</p></div>`).join('')||empty('Начни обсуждение'))
+ case 'events':return nav('schedule',icon('schedule')+'Расписание эфиров')+nav('streams','Сейчас в эфире')+'<h2>Записи эфиров</h2>'+feed(of('record'))
  default:return feed(of(page))
  }
 }
 function render(){
- const root=['clubs','profile'].includes(page),inside=!root&&page!=='academy'&&page!=='club'
- const back=page==='club'||page==='academy'?'clubs':['steps','rules','support','schedule'].includes(page)?'info':'club'
- app.innerHTML=`<header>${root?'':nav(back,icon('back'),'').replace('<button','<button aria-label="Назад"')}${icon('brand')}CONTINENTAL${demo?'<small>ДЕМО</small>':''}</header>${inside?`<div class="eyebrow">${e(c.name)}</div>`:''}${labels[page]?`<h1>${paths[page]?icon(page,color(page)):''}${labels[page]}</h1>`:''}<div class="${page==="clubs"?"home":"stack"}">${view()}</div>`
- $('nav').innerHTML=['clubs','profile'].map(k=>nav(k,icon(k)+(k==='clubs'?'Мои клубы':'Профиль'),(page==='profile')===(k==='profile')?'on':'')).join('')
+ const root=['clubs','profile','streams','chat'].includes(page)
+ const inside=['info','market','trade','analysis','learning','events','rules','steps','schedule','support','edit'].includes(page)
+ const back=['steps','rules','support','schedule'].includes(page)?'info':inside?'club':page==='staff'?'profile':page==='studio'?'author':'clubs'
+ const title={streams:'Стримы',author:'Кабинет автора',staff:'Панель команды',studio:'Студия',chat:'Общий чат'}[page]||labels[page]
+ app.innerHTML=`<header>${root?'':nav(back,icon('back'),'')}${icon('brand')}CONTINENTAL</header>${inside?`<div class="eyebrow">${e(c.name)}</div>`:''}${title?`<h1>${e(title)}</h1>`:''}<div class="${page==='clubs'?'home':'stack'}">${view()}</div>`
+ $('nav').innerHTML=['clubs','streams','chat','profile'].map((k,i)=>nav(k,icon(i===1?'events':k)+['Мои клубы','Стримы','Общий чат','Профиль'][i],page===k||!root&&!i?'on':'')).join('')
+ if(page==='chat')refreshChat()
 }
 async function go(to){
  const [k,id]=to.split('/')
+ if(k==='manage'){c=clubs.find(x=>x.id===id);return go('edit')}
  if(k==='ics')return download(c.posts.find(x=>x.id===id))
  if(['publish','delete'].includes(k)){
   if(k==='delete'&&!confirm('Удалить материал?'))return
@@ -168,10 +149,21 @@ async function go(to){
  }
  if(k==='club'&&id){
   c=clubs.find(x=>x.id===id)
-  check(active(c)||user.admin,'Доступ истёк')
+  check(c&&active(c),'Доступ истёк')
   await api({op:'read',club:id})
  }
- if(k==='chat'&&!demo)await api()
+ if(k==='watch')return watch(id)
+ if(k==='hide'){await request({op:'hideMessage',id});return loadPanel()}
+ if(k==='logout'){await request({op:'logout'});ticket='';panel=null;return go('profile')}
+ if(k==='stop'){await endStream();return go('author')}
+ if(stream&&page==='studio'&&k!=='studio'){
+  if(!confirm('Завершить трансляцию?'))return
+  await endStream()
+ }
+ clearInterval(chatTimer);clearTimeout(watchTimer);clearTimeout(stopTimer);watching=null
+ if(['clubs','author','profile','streams'].includes(k))await api()
+ if(k==='staff'&&ticket)return loadPanel()
+ if(page==='staff'&&k!=='staff'){panel=null;ticket='';clearTimeout(lockTimer)}
  week=0;selected='';edit=k==='edit'?id||'':''
  page=k;query='';render();scrollTo(0,0)
 }
@@ -185,23 +177,225 @@ document.onclick=async ev=>{
 }
 document.oninput=ev=>{
  if(ev.target.type==='search'){query=ev.target.value;$('#list').innerHTML=list()}
- if(ev.target.name==='type')$('#time').hidden=ev.target.value!=='events'
+ if(ev.target.name==='type'){
+ $('#time').hidden=ev.target.value!=='events'
+ $('#signal').hidden=ev.target.value!=='trade'
+ const t=$('input[name=title]');t.hidden=!$('#signal').hidden;t.required=!t.hidden
+ }
+}
+const btn=(s,value='')=>`<button class="action primary" value="${value}">${s}</button>`
+const box=(key,text,on=false)=>`<label class="check"><input type="checkbox" name="${key}" ${on?'checked':''}>${text}</label>`
+const ads=()=>box('ads','Хочу получать рекламу и новости CONTINENTAL в Telegram',user?.ads)
+const fee=n=>`${Number(n)/100} у. е.`
+const statusName=k=>({pending:'На проверке',returned:'Доработать',approved:'Допущен',suspended:'Приостановлен',paid:'Выплачено',rejected:'Отклонено'}[k]||'')
+const field=(label,key,val='',type='text',attrs='required')=>`<label>${label}<input type="${type}" name="${key}" value="${e(val)}" ${attrs}></label>`
+const cash=(label,k,v)=>field(label+' · у. е.',k,v==null?'':v/100,'number','min="0" step="0.01" required')
+const area=(text,k,v='',min=20,max=1000)=>`<label>${text}<textarea name="${k}" rows="4" required minlength="${min}" maxlength="${max}">${e(v)}</textarea></label>`
+function register(){
+ app.innerHTML=`<header>${icon('brand')}CONTINENTAL</header><h1>Регистрация</h1><form data-op="register" class="card"><h3>${e(data.name)}</h3><p>Telegram подтвердил твой аккаунт. Для входа, подписок и модерации сохраним Telegram ID, имя, username и дату регистрации. Участники чата увидят твоё имя и сообщения.</p>${box('terms','Согласен на обработку данных для работы сервиса')}${ads()}<small>Реклама добровольна. Отказаться можно в профиле.</small>${btn('Зарегистрироваться')}</form>`
+ $('nav').hidden=true
+}
+function profile(){
+ return `<div class="card"><h3>${e(user.name)}</h3><small>Telegram ID · ${user.id}</small><span class="done">Аккаунт Telegram подтверждён</span></div>`+nav('author','Кабинет автора')+
+ (user.role?nav('staff',user.role==='admin'?'Администратор':'Поддержка · панель сотрудника'):'')+
+ `<form class="card" data-op="consent">${ads()}${btn('Сохранить выбор')}</form><h2>Мои подписки</h2>`+list()
+}
+function catalog(x,top){
+ return `<div class="card"><div class="row">${logo(x)}<div class="copy"><b>${e(x.name)}</b><small>${top?x.sales+' продаж · ':''}${fee(x.price)} за 30 дней</small></div></div><p>${e(x.about)}</p>${x.sub?nav('club/'+x.id,'Открыть клуб'):x.live?nav('streams','К эфирам'):'<small>Покупка подписки пока недоступна</small>'}</div>`
+}
+const mine=()=>clubs.find(x=>x.owner===user.id)
+const tasks=['Описание клуба и аудитория','Пример авторского разбора','Программа первого эфира']
+function author(){
+ const a=data.application||{},x=mine()
+ const welcome=`<div class="card"><b>Условия площадки</b><small>Тариф автора · ${fee(data.config.fee)} / 30 дней<br>Комиссия · ${data.config.percent}%</small><p>Платежи отключены. Все суммы указаны для предварительной настройки.</p></div>`
+ if(x)return `<div class="card"><h3>${e(x.name)}</h3>${nav('club/'+x.id,'Открыть клуб')}${nav('manage/'+x.id,'Редактор публикаций')}${nav('studio','Выйти в эфир')}</div>
+ <form data-op="price" class="card">${cash('Цена подписки за 30 дней','price',x.price)}${btn('Сохранить цену')}</form>`+welcome+
+ `<h2>Выплаты</h2><form class="card" data-op="withdraw">Доступно · ${fee(data.available)}${data.available>0?cash('Сумма','amount')+btn('Запросить выплату'):'<small>Заявки доступны после подтверждённых продаж.</small>'}</form>`+
+ data.withdrawals.map(w=>`<div class="card">${stamp(w.created)} · ${fee(w.amount)} · ${statusName(w.status)}</div>`).join('')
+ if(a.status==='suspended')return empty('Доступ автора приостановлен администратором')
+ const note=a.status?`<div class="card"><h3>${statusName(a.status)}</h3>${tasks.map((t,i)=>`<span>${icon(a.checks[i]?'yes':'no')} ${t}</span>`).join('')}<p>${e(a.note)}</p></div>`:''
+ if(a.status==='pending')return note+nav('author','Обновить статус')
+ return note+welcome+`<form class="card" data-op="apply"><h3>Заявка автора</h3>
+ ${field('Название клуба','name',a.name,'text','required minlength="2" maxlength="48"')}
+ ${field('Поддержка в Telegram без @','support',a.support,'text','maxlength="32"')}
+ ${cash('Стоимость 30 дней для участника','price',a.price)}
+ <h3>Три задания</h3><small>Ответы увидит администратор. Описание клуба после одобрения увидят все участники.</small>
+ ${area('1. Для кого клуб и что получит участник?','about',a.about,20,800)}
+ ${area('2. Покажи пример своего разбора с объяснением рисков','sample',a.sample,30,3000)}
+ ${area('3. Укажи тему и план первого эфира','plan',a.plan,20,1500)}
+ ${btn('Отправить на модерацию')}</form><h2>Академия</h2>`+academy.map((x,i)=>`<div class="card">${i+1}. ${e(x)}</div>`).join('')
+}
+function application(a){
+ const s=`<b>${e(a.name)} · ${statusName(a.status)}</b>`
+ if(panel.access!=='admin')return `<div class="card">${s}</div>`
+ const head=s+`<small>ID ${a.id} · ${fee(a.price)} / 30 дней · ${e(a.support)}</small>`
+ if(a.status!=='pending')return `<form data-op="suspend" data-author="${a.id}" class="card">${head}${a.status==='returned'?'':btn(a.status==='approved'?'Приостановить':'Вернуть доступ')}</form>`
+ return `<form class="card" data-op="review" data-author="${a.id}" data-version="${a.version}">${head}
+ ${['about','sample','plan'].map((k,i)=>`<p>${e(a[k])}</p>${box('task'+i,tasks[i],a.checks[i])}`).join('')}
+ <textarea name="note" placeholder="Комментарий автору">${e(a.note)}</textarea>
+ ${btn('Сохранить отметки','pending')}${btn('Вернуть на доработку','returned')}${btn('Одобрить автора','approved')}</form>`
+}
+function employees(){
+ if(!ticket||!panel)return `<form class="card" data-op="unlock"><h3>${user.role==='admin'?'Администратор':'Поддержка'}</h3>${field('Пароль сотрудника','password','','password')}${btn('Войти')}</form>`
+ const admin=panel.access==='admin'
+ const adsList=panel.people.filter(x=>x.ads)
+ return nav('logout','Закрыть панель')+nav('staff','Обновить')+
+ `<h2>Авторы</h2>${panel.tasks.map(application).join('')||empty('Нет заявок')}`+
+ (admin?`<details class="card"><summary>Тариф и комиссия</summary><form data-op="rates">${cash('Тариф на 30 дней','fee',panel.config.fee)}${field('Комиссия, %','percent',panel.config.percent,'number','min="0" max="100" required')}${btn('Сохранить без списаний')}</form></details>
+ <details class="card"><summary>База участников · ${panel.people.length}</summary><p>Согласились на рекламу · ${adsList.length}. Отправка отключена.</p>${panel.people.map(x=>`<p>${e(x.name)} · ${e(x.handle)} · ${x.id}<br><small>${stamp(x.joined)} · ${x.ads?'Согласие':'Без рекламы'}</small></p>`).join('')}</details>
+ ${data.directory.length?`<details class="card"><summary>Выдать доступ без оплаты</summary><form data-op="grant"><select name="club">${data.directory.map(x=>`<option value="${x.id}">${e(x.name)}</option>`).join('')}</select>${field('Telegram ID участника','uid')}${btn('Добавить 30 дней')}</form></details>`:''}
+ <h2>Ручные выплаты</h2><small>Отметка фиксирует уже выполненный перевод. Приложение не отправляет деньги.</small>
+ ${panel.withdrawals.map(w=>`<form class="card" data-op="settle" data-id="${w.id}">${w.author} · ${fee(w.amount)} · ${statusName(w.status)}${w.status==='pending'?field('Номер проведённого перевода','ref','','text','')+btn('Отметить выплаченным','paid')+btn('Отклонить','rejected'):e(w.ref)}</form>`).join('')||empty('Запросов пока нет')}`:'')+
+ '<h2>Модерация чата</h2>'+messages(panel.messages,true)
+}
+let lockTimer
+async function loadPanel(){
+ try{panel=await request({op:'staff'})}catch(err){ticket='';panel=null;notify(err.message)}
+ page='staff';render();scrollTo(0,0)
+}
+const messages=(l,mod=false)=>l.map(m=>`<article class="card"><small>${e(m.name)} · ${stamp(m.created)}</small><p>${e(m.body)}</p>${mod?nav('hide/'+m.id,'Удалить сообщение'):''}</article>`).join('')||empty('Начни разговор')
+const chatView=()=>`<small>Только текст. Ссылки, упоминания и вложения запрещены.</small><div class="stack thread" id="thread"></div><form data-op="chat" class="row"><input name="body" autocomplete="off" maxlength="800" required placeholder="Написать сообщение">${btn('Отправить')}</form>`
+function updateThread(l){
+ const el=$('#thread');if(!el)return
+ const end=el.scrollHeight-el.scrollTop-el.clientHeight<50
+ el.innerHTML=messages(l)
+ if(end)el.scrollTop=el.scrollHeight
+}
+function refreshChat(){
+ clearInterval(chatTimer)
+ const refresh=()=>request({op:'messages'}).then(d=>updateThread(d.messages)).catch(err=>{clearInterval(chatTimer);notify(err.message)})
+ refresh();chatTimer=setInterval(refresh,4000)
+}
+function streams(){
+ return `<div id="player" class="stack"></div>${nav('streams','Обновить список')}<small>Для встроенных эфиров доступны 5 минут с первого запуска у каждого автора. Внешние площадки открываются подписчикам.</small>`+
+ (data.directory.filter(x=>x.live).map(x=>`<div class="card"><b class="risk">● LIVE · ${e(x.name)}</b><h3>${e(x.live.title)}</h3><small>${x.live.external?'Внешний сервис':'В CONTINENTAL'} · ${fee(x.price)} за 30 дней</small>${x.live.external&&!x.sub?'<small>Только по подписке. Оплата отключена.</small>':nav('watch/'+x.id,x.sub?'Смотреть эфир':'Пробный просмотр · 5 мин')}</div>`).join('')||empty('Сейчас никто не ведёт эфир'))
+}
+function studio(){
+ const l=data.directory.find(x=>x.id===mine()?.id)?.live
+ return l?`<div class="card"><b class="risk">● LIVE</b>${e(l.title)}<video muted autoplay playsinline id="camera" ${l.external?'hidden':''}></video>${nav('stop','Завершить эфир')}</div>`:
+ `<form class="card" data-op="start">${field('Тема эфира','title')}<label>Способ трансляции<select name="mode"><option value="camera">Камера и микрофон</option><option value="screen">Показ экрана со звуком устройства</option><option value="external">Внешний сервис</option></select></label>
+ ${field('Ссылка HTTPS для внешнего сервиса','url','','url','')}<small>Встроенный эфир передаётся небольшими фрагментами с задержкой. Держи студию открытой. На внешней площадке заверши трансляцию отдельно.</small>${btn('Начать трансляцию')}</form>`
+}
+const readFile=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})
+async function broadcast(a){
+ const local=a.mode!=='external',club=mine().id
+ if(local){
+  check(navigator.mediaDevices&&window.MediaRecorder,'Запись недоступна в этом клиенте. Выбери внешний сервис.')
+  if(a.mode==='screen')check(navigator.mediaDevices.getDisplayMedia,'Показ экрана недоступен в этом клиенте')
+  stream=await (a.mode==='screen'?navigator.mediaDevices.getDisplayMedia({video:true,audio:true}):navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:360}},audio:true}))
+  a.url=''
+ }else check(a.url,'Добавь ссылку на сервис')
+ try{
+  await api({...a,club});render()
+  if(!local)return
+  const el=$('#camera');el.srcObject=stream;el.muted=true
+  const session=data.directory.find(x=>x.id===club).live.stream,src=stream
+  const finish=async err=>{
+   if(src!==stream)return
+   await endStream().catch(()=>{})
+   if(page==='studio')await go('author').catch(()=>{})
+   notify(err?.message||'Эфир завершён')
+  }
+  src.getVideoTracks()[0].onended=()=>finish()
+  let chain=Promise.resolve(),pending=0
+  function part(){
+   if(src!==stream)return
+   try{
+    const r=recording=new MediaRecorder(src,{videoBitsPerSecond:600000,audioBitsPerSecond:64000})
+    const pieces=[]
+    r.ondataavailable=ev=>{if(ev.data.size)pieces.push(ev.data)}
+    r.onerror=()=>finish(Error('Ошибка захвата видео'))
+    r.onstop=()=>{
+     if(src!==stream)return
+     if(++pending>4||!pieces.length)return finish(Error('Проверь скорость соединения и доступ к камере'))
+     const blob=new Blob(pieces,{type:r.mimeType.split(';')[0]})
+     chain=chain.then(async()=>{if(src===stream)await request({op:'push',club,stream:session,data:await readFile(blob)});pending--}).catch(finish)
+     part()
+    }
+    r.start();setTimeout(()=>{if(r.state==='recording')r.stop()},2300)
+   }catch(err){finish(err)}
+  }
+  part()
+ }catch(err){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}throw err}
+}
+async function endStream(){
+ const s=stream;stream=null
+ if(recording?.state==='recording')recording.stop()
+ s?.getTracks().forEach(t=>t.stop())
+ await api({op:'stop',club:mine().id})
+}
+async function watch(club){
+ const x=data.directory.find(x=>x.id===club)
+ const current=watching=Symbol()
+ clearTimeout(watchTimer);clearTimeout(stopTimer)
+ const root=$('#player');root.innerHTML=''
+ const paywall=()=>{if(current!==watching)return;watching=null;root.innerHTML=`<div class="card">Пробное время закончилось. Для продолжения нужна подписка на 30 дней · ${fee(x.price)}. Оплата пока отключена.</div>`}
+ const result=await request({op:'watch',club})
+ if(current!==watching)return
+ if(result.waiting){root.textContent='Автор подключает камеру. Нажми «Смотреть» через несколько секунд.';return}
+ if(result.locked)return paywall()
+ if(result.url){root.innerHTML=link(result.url,'Открыть внешний эфир');return}
+ root.innerHTML=`<div class="card"><b>${e(x.live.title)}</b><video id="live" controls playsinline autoplay muted></video><small id="clock">Подключение…</small><button class="action" id="sound">Включить звук</button></div>`
+ root.scrollIntoView({block:'center'})
+ const video=$('#live'),clock=$('#clock'),queue=[]
+ $('#sound').onclick=()=>{video.muted=!video.muted;$('#sound').textContent=video.muted?'Включить звук':'Выключить звук';video.play().catch(()=>{})}
+ let seq=0
+ function play(){
+  if(!queue.length||watching!==current)return
+  video.src=queue.shift()
+  video.play().catch(()=>{clock.textContent='Нажми ▶ для просмотра'})
+ }
+ video.onended=play
+ function limit(ms){
+  clearTimeout(stopTimer)
+  if(ms!==null)stopTimer=setTimeout(paywall,ms)
+  clock.textContent=ms===null?'Просмотр по подписке':'Осталось '+Math.ceil(ms/1000)+' сек.'
+ }
+ limit(result.remain)
+ async function poll(){
+  if(current!==watching)return
+  try{
+   const r=await request({op:'segment',club,seq})
+   if(current!==watching)return
+   if(r.waiting||r.url){root.textContent='Эфир изменился. Обнови список.';return}
+   if(r.locked)return paywall()
+   limit(r.remain)
+   if(r.seg){seq=r.seg.seq;queue.push(r.seg.data);if(queue.length>2)queue.shift();if(!video.src||video.ended)play()}
+   watchTimer=setTimeout(poll,950)
+  }catch(err){if(current===watching){watching=null;root.textContent=err.message}}
+ }
+ poll()
 }
 document.onsubmit=async ev=>{
  ev.preventDefault()
- const f=ev.target,a={...Object.fromEntries(new FormData(f)),op:f.dataset.op,club:c?.id,id:edit,draft:ev.submitter?.value==='draft'}
- const file=a.upload;delete a.upload
+ const f=ev.target,b=ev.submitter||f.querySelector('button'),a={...Object.fromEntries(new FormData(f)),...f.dataset}
  try{
- ev.submitter.disabled=true
- if(file?.size){
- check(file.size<=(demo?2:30)*1024*1024,demo?'В демо до 2 МБ. Для видео вставь ссылку.':'Размер до 30 МБ')
- a.file={name:file.name,type:file.type,url:await new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
- }
- await api(a);edit=''
- if(a.op==='create')await go('club/'+clubs[0].id)
- else {render();notify(a.op==='post'&&!a.draft?'Опубликовано':'Сохранено')}
- }catch(err){notify(err.name==='QuotaExceededError'?'Хранилище демо заполнено. Используй ссылку.':err.message)}
- finally{ev.submitter.disabled=false}
+  b.disabled=true
+  if(a.op==='chat'){const r=await request(a);f.reset();updateThread(r.messages);$('#thread').scrollTop=$('#thread').scrollHeight;return}
+  if(a.op==='unlock'){
+   ticket=(await request(a)).ticket;f.reset();clearTimeout(lockTimer)
+   lockTimer=setTimeout(()=>{ticket='';panel=null;if(page==='staff')render()},900000)
+   return await loadPanel()
+  }
+  if(a.op==='start')return await broadcast(a)
+  if(['settle','review'].includes(a.op))a.status=b.value
+  if(a.op==='review')a.checks=tasks.map((_,i)=>!!a['task'+i])
+  if(['settle','suspend','grant'].includes(a.op)&&!confirm('Подтвердить действие?'))return
+  if(['price','fee','amount'].some(k=>k in a))for(const k of ['price','fee','amount'])if(k in a)a[k]=Math.round(Number(a[k])*100)
+  if(a.op==='post'){
+   a.club=c.id;a.id=edit;a.draft=b.value==='draft'
+   if(a.type==='trade'){a.symbol=a.symbol.trim().toUpperCase();a.title=a.symbol}
+   if(a.type==='events'&&a.time)a.time=new Date(a.time).toISOString()
+   else a.time=''
+   const file=a.upload;delete a.upload
+   if(file?.size){check(file.size<=30*1024*1024,'Размер до 30 МБ');a.file={name:file.name,type:file.type,url:await readFile(file)}}
+  }
+  if(a.op==='register'||a.op==='consent'){a.terms=!!a.terms;a.ads=!!a.ads}
+  await api(a);edit=''
+  if(page==='staff')return await loadPanel()
+  $('nav').hidden=false;render();notify(a.op==='post'&&!a.draft?'Опубликовано':'Сохранено')
+ }catch(err){notify(err.message)}
+ finally{b.disabled=false}
 }
 tg?.ready();tg?.expand()
-api().then(render).catch(err=>{app.textContent=err.message})
+api().then(()=>data.registration?register():render()).catch(err=>{app.textContent=err.message;$('nav').hidden=true})
