@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {randomUUID} from 'node:crypto'
+import {installMultiClubs} from './multi-clubs.mjs'
+import {installPayments,tronHex} from './payments.mjs'
+const db=new DatabaseSync(':memory:')
+db.exec('CREATE TABLE clubs(id TEXT PRIMARY KEY,data TEXT); CREATE TABLE audit(uid TEXT,action TEXT,target TEXT,created INTEGER); CREATE TABLE forms(id TEXT PRIMARY KEY,data TEXT); CREATE TABLE sales(ref TEXT PRIMARY KEY,author,uid,gross,net,paid,created); CREATE TABLE config(id INTEGER PRIMARY KEY,fee INTEGER,percent INTEGER); INSERT INTO config VALUES(1,9900,0)')
+const all=(s,...p)=>db.prepare(s).all(...p),one=(s,...p)=>db.prepare(s).get(...p),run=(s,...p)=>db.prepare(s).run(...p)
+const check=(v,m)=>{if(!v)throw Error(m||'Denied')}
+const wallet='TJRabPrwbZy45sbavfcjinPJC18kjpRTv8' // synthetic test fixture
+let t=Date.now()
+const pay=installPayments(db,{all,one,run,check,txt:v=>v,money:v=>v,now:()=>t,saveClub:()=>{},roleFor:()=>''})
+run('UPDATE ct_pay_settings SET wallet=?,enabled=1,trial=0 WHERE id=1',wallet)
+const allClubs=()=>all('SELECT data FROM clubs').map(x=>JSON.parse(x.data))
+const saveClub=c=>run('INSERT OR REPLACE INTO clubs VALUES(?,?)',c.id,JSON.stringify(c))
+const forms=new Map([['a',{name:'First',status:'approved'}],['b',{name:'Other',status:'approved'}]])
+const blocks=new Set()
+const club=(name,owner)=>({id:randomUUID(),name,owner,members:{[owner]:123456},posts:[],chat:[]})
+const first={...club('First','a'),v:3,visible:true,price:500,posts:[{id:'p'}],members:{a:12345,b:99999}}
+saveClub(first)
+const multi=installMultiClubs(db,{allClubs,formFor:u=>forms.get(u),saveClub,club,settings:pay.settings,blocked:(k,v)=>blocks.has(k+v),now:()=>t})
+const op=(u,a,admin=false,web=false,verified=null)=>{db.exec('BEGIN IMMEDIATE');try{let r=multi.operation(u,a,admin,web,verified);db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
+const application=(name)=>({op:'multiSubmit',nonce:randomUUID(),name,about:'This is a legitimate club description',sample:'This is the author content sample for review',plan:'This is the plan for the first broadcast',price:1200,support:'support1'})
+const approve=q=>({op:'multiReview',id:q.id,version:q.version,status:'approved',checks:[true,true,true],note:''})
+const receipt=(o,id)=>({id,blockTimeStamp:t,receipt:{result:'SUCCESS'},log:[{address:tronHex('TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'),topics:['ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef','0'.repeat(64),'0'.repeat(24)+tronHex(wallet)],data:BigInt(o.units).toString(16).padStart(64,'0')}]})
+const verify=(o,txid,rec=receipt(o,txid))=>op('a',{op:'trcVerify',order:o.id,txid},false,true,{id:o.id,txid,receipt:rec})
+assert.throws(()=>op('new',application('New')), /основную/)
+assert.throws(()=>op('a',application(' FIRST ')), /названием/)
+const a=application('Second'),r=op('a',a)
+assert.equal(op('a',a).id,r.id)
+const r2=op('a',application('Third'));assert.notEqual(r.id,r2.id)
+assert.throws(()=>op('a',application('SECOND')), /названием/)
+assert.equal(op('a',{op:'multiList'}).applications.length,2)
+assert.equal(op('b',{op:'multiList'}).applications.length,0)
+assert.throws(()=>op('a',{op:'multiQueue'}),/администратора/)
+let q=op('admin',{op:'multiQueue'},true).rows.find(x=>x.id===r.id)
+assert.throws(()=>op('b',{...application('Stolen'),op:'multiEdit',id:q.id,version:q.version}),/недоступна/)
+assert.throws(()=>op('a',approve(q)),/администратора/)
+assert.throws(()=>op('admin',{...approve(q),checks:[true,false,true]},true),/задания/)
+assert.throws(()=>op('admin',approve(q),true),/оплату/)
+assert.throws(()=>op('a',{op:'multiPayCreate',id:r.id}),/сайте/)
+assert.throws(()=>op('b',{op:'multiPayCreate',id:r.id},false,true),/недоступна/)
+const o1=op('a',{op:'multiPayCreate',id:r.id},false,true).order
+const o2=op('a',{op:'multiPayCreate',id:r2.id},false,true).order
+assert.equal(o1.cents,9900);assert.equal(o2.cents,9900);assert.notEqual(o1.units,o2.units)
+assert.equal(op('a',{op:'multiPayCreate',id:r.id},false,true).order.id,o1.id)
+const tx1='a'.repeat(64),tx2='b'.repeat(64)
+assert.throws(()=>verify(o1,tx1,{...receipt(o1,tx1),log:[]}),/сумма/)
+run('INSERT INTO forms VALUES(?,?)','legacy',JSON.stringify({txid:tx1}))
+assert.throws(()=>verify(o1,tx1),/использован/)
+run('DELETE FROM forms WHERE id=?','legacy')
+assert.equal(verify(o1,tx1).order.status,'paid')
+assert.equal(verify(o1,tx1).order.txid,tx1)
+assert.throws(()=>verify(o2,tx1),/использован/)
+assert.throws(()=>op('a',{op:'submitFullApplication',txid:tx1}),/использован/)
+blocks.add('accounta');assert.throws(()=>op('admin',approve(q),true),/закрыт/);blocks.clear()
+const c2=op('admin',approve(q),true).club
+assert.throws(()=>op('admin',approve(q),true),/изменилась/)
+q=op('admin',{op:'multiQueue'},true).rows.find(x=>x.id===r2.id)
+assert.throws(()=>op('admin',approve(q),true),/оплату/)
+assert.equal(verify(o2,tx2).order.status,'paid')
+op('admin',{...approve(q),status:'returned',note:'Please fix'},true)
+q=op('a',{op:'multiList'}).applications.find(x=>x.id===r2.id)
+assert.equal(q.status,'returned');assert.equal(q.payment.paid,true)
+op('a',{...application('Third revised'),op:'multiEdit',id:q.id,version:q.version})
+q=op('admin',{op:'multiQueue'},true).rows.find(x=>x.id===r2.id)
+const c3=op('admin',approve(q),true).club
+assert.notEqual(c2,c3)
+assert.deepEqual(allClubs().find(c=>c.id===first.id),first)
+assert.equal(allClubs().length,3)
+assert.equal(op('a',{op:'multiList'}).owned.length,3)
+assert.equal(op('b',{op:'multiList'}).owned.length,0)
+assert.equal(allClubs().find(c=>c.id===c2).members.b,undefined)
+assert.equal(one("SELECT count(*) n FROM ct_pay_orders WHERE kind='club_setup' AND status='paid'").n,2)
+assert.equal(pay.authorUntil('a'),0) // No unrelated renewal is granted.
+console.log('OK: two independent 99 USDT orders, unique amounts and TXIDs, verification, moderation, ownership, retry, preserved original club')

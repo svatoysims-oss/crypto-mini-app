@@ -1,0 +1,22 @@
+name: Continental pilot checks
+on:
+  push:
+    branches: [continental-pilot-ready]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node test.mjs
+      - run: node payment-test.mjs
+      - run: python3 test-deploy.py
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node browser-test.cjs

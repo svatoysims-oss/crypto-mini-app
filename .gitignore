@@ -1,3 +1,12 @@
 .env
+.env.*
+!.env.example
 data/
-*.sqlite*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+node_modules/
+test-results/
+backups/
+*.pem

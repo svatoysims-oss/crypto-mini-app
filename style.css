@@ -87,3 +87,17 @@ label input:not([type=checkbox]),label textarea,label select{margin-top:7px}
 .stack .card{overflow-wrap:anywhere}
 .card form{min-width:0}
 video{width:100%;max-height:60dvh;border-radius:12px;background:#03090c}
+/* Mobile layout and accessible touch targets */
+header{min-height:56px;height:auto;margin-bottom:18px}
+header button{width:44px;min-height:44px;flex:none}
+nav button{min-height:48px}
+.logo{object-fit:cover}
+.two .tile{aspect-ratio:1;min-height:112px}
+.action,summary.action{min-height:44px}
+.row{flex-wrap:wrap}
+.row>input,.row>select{flex:1;min-width:90px}
+.thread{overscroll-behavior:contain}
+#direct-channel-form input[type=file]{font-size:13px}
+#direct-channel-form select,#channel-settings-form select{min-height:44px}
+#direct-channel-form label,#channel-settings-form label{display:block}
+@media(max-width:360px){.grid{gap:6px}.two .tile{font-size:13px}header{letter-spacing:2px}}
