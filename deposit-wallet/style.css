@@ -1,0 +1,6 @@
+body dialog.desk5.sheet3 .deposit5 code{display:block;box-sizing:border-box;background:#0a1c2a;border:1px solid #275272;padding:12px;border-radius:11px;white-space:normal;word-break:break-all;user-select:text;-webkit-user-select:text;letter-spacing:.01em;font:600 15px/1.55 ui-monospace,monospace;color:#7cd0ff;max-width:100%}
+body dialog.desk5.sheet3 .deposit5{display:grid;gap:11px;min-width:0}
+body dialog.desk5.sheet3 .deposit5 [type=hidden]{display:none!important}
+body dialog.desk5.sheet3 .deposit5 p{font-size:14px;line-height:1.45;margin:0}
+body dialog.desk5.sheet3 .deposit5 #ctCopyAuthorWallet{color:#79cbff;background:#132d42;margin:0}
+body dialog.desk5.sheet3 .deposit5 label{display:grid;gap:6px}
