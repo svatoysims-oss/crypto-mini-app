@@ -1,0 +1,12 @@
+body dialog.desk5.review7[open]{display:block!important;overflow-y:auto!important;padding:14px!important}
+body dialog.review7>button{margin-bottom:12px}
+body dialog.review7>section{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+body dialog.review7 .rc7{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);background:#141f2b;padding:14px;border:1px solid #2c4054;border-radius:14px;overflow-wrap:anywhere}
+body dialog.review7 .rc7 p{margin:4px 0;font-size:15px;line-height:1.5;white-space:pre-wrap}
+body dialog.review7 .rc7 small{color:#a8bed2;line-height:1.45}
+body dialog.review7 .rc7 img{height:auto;max-width:100%}
+body dialog.review7 button,body dialog.review7 summary{min-height:44px!important;white-space:normal;cursor:pointer}
+body dialog.review7 .rc7 input,body dialog.review7 textarea{margin:8px 0}
+body dialog.review7>[role=alert]:not(:empty){position:sticky;bottom:0;padding:12px;color:#ffc0c3;background:#3b1d28;border-radius:12px}
+body dialog.review7 .success7{border-radius:14px;color:#89f2bc;background:#103127;padding:16px;line-height:1.6}
+body dialog.review7 button:disabled{opacity:.6}
