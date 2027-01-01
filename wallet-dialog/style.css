@@ -1,0 +1,31 @@
+@layer ctPremium{
+ #app#app header.shead button.samount{min-width:84px!important;padding:3px 0 3px 8px!important;cursor:pointer;font-variant-numeric:tabular-nums}
+ dialog.wallet3 .w3total{background:linear-gradient(115deg,#10324c,#101e2d);border:1px solid #26547a;border-radius:16px;padding:20px 16px;display:grid;gap:7px}
+ dialog.wallet3 .w3total strong{font-size:27px;letter-spacing:-.04em;color:#fff;overflow-wrap:anywhere}
+ dialog.wallet3 .w3total small{color:#b7cce0}
+ dialog.wallet3 .w3actions{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:6px}
+ dialog.wallet3 .w3actions button,dialog.wallet3 .w3note button{background:#192d40!important;color:#cbe7fd!important;min-height:46px;border-radius:12px!important;font-size:13px!important;padding:8px 3px!important;min-width:0!important}
+ dialog.wallet3 .w3actions button:first-child,#app .om button[data-ob=new]{color:#041924!important;background:#38aff0!important;font-weight:700}
+ dialog.wallet3 .w3note:empty{display:none}
+ .desk5 fieldset{min-width:0;border:0;padding:0;display:grid;gap:14px}
+ .desk5 fieldset img{max-height:116px;object-fit:contain}
+ .desk5 fieldset label{min-width:0;display:grid;gap:6px}
+ .desk5 input[type=file]{max-width:100%;box-sizing:border-box}
+ #app .om>.card:first-child{display:grid;gap:12px}
+}
+body dialog.desk5.wallet3[open],body dialog.desk5.sheet3[open]{height:auto!important;max-height:88dvh!important;width:min(94vw,450px)!important;padding:16px!important;display:grid!important;grid-template-columns:1fr auto;align-items:center;gap:14px 8px;overflow-y:auto!important}
+body dialog.desk5.sheet3[open]{width:min(94vw,540px)!important}
+body dialog.desk5:is(.wallet3,.sheet3)>h2{font-size:19px!important;line-height:1.2!important;margin:0!important}
+body dialog.desk5:is(.wallet3,.sheet3)>h2:after{display:none!important}
+body dialog.desk5:is(.wallet3,.sheet3)>button{font-size:13px!important;min-height:44px!important;width:auto!important;padding-inline:11px!important}
+body dialog.desk5:is(.wallet3,.sheet3)>section,body dialog.desk5:is(.wallet3,.sheet3)>p{grid-column:1/-1;margin:0}
+body dialog.desk5:is(.wallet3,.sheet3)>p:empty{display:none}
+body dialog.desk5.wallet3 .w3actions button{min-height:44px!important}
+body dialog.desk5.wallet3 .w3total :is(small,strong){margin:0}
+body dialog.desk5 .w3note p{font-size:14px}
+body dialog.desk5.sheet3 form :is(button,input,textarea){min-height:44px}
+body dialog.desk5.sheet3 fieldset{margin:0;padding:0;border:none}
+body dialog.desk5.sheet3 :is(section,form,fieldset){grid-template-columns:minmax(0,1fr)}
+body dialog.desk5.sheet3 form .card{padding:12px}
+body dialog.desk5.sheet3 form input[name=wallet]{font-family:monospace;font-size:12px}
+body dialog.desk5:is(.wallet3,.sheet3)[open]{height:fit-content!important;min-height:0!important;align-content:start!important;inset:0!important;margin:auto!important}
