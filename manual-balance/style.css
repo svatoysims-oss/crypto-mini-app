@@ -1,0 +1,9 @@
+body dialog.desk5.sheet3 .proof4{display:grid;gap:12px;min-width:0}
+body dialog.desk5.sheet3 .proof4 img{max-height:36dvh;max-width:100%;border-radius:10px;object-fit:contain}
+body dialog.desk5.sheet3 .proof4 img[hidden]{display:none}
+body dialog.desk5.sheet3 .proof4 label{display:grid;gap:6px;font-weight:600}
+body dialog.desk5.sheet3 .proof4 input{padding:10px;font-size:15px;min-width:0;width:100%}
+body dialog.desk5.sheet3 .bill4 small{font-size:12px;word-break:break-word;color:#a9bfd3}
+body dialog.desk5.sheet3 .proof4 small{line-height:1.45;color:#b0c4d7}
+body dialog.desk5.sheet3 .proof4 [role=alert]{padding:0}
+body dialog.desk5.sheet3 .proof4 img{max-height:96px;justify-self:start}
