@@ -1,0 +1,76 @@
+const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict')
+;(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',args:['--no-sandbox','--disable-gpu']})
+ try{
+ const p=await browser.newPage(),errors=[]
+ p.on('pageerror',e=>{errors.push(e.message);console.log(e.message)})
+ let submission;const data=JSON.parse(fs.readFileSync('/tmp/sample.json'))
+ data.webMode=true;data.user.role='admin';data.user.staffConfigured=true
+ const staff={access:'admin',supportThreads:[],tasks:[],people:[],withdrawals:[{id:'p1',author:'44',wallet:'T'.repeat(34),status:'pending',created:Date.now(),amount:5000}],messages:[],config:{fee:9900,percent:16},authorCatalog:[],paymentSettings:{enabled:false,wallet:'',trial:false},paymentOrders:[]}
+ for(const x of data.clubs)x.logo=''
+ for(let i=0;i<9;i++)data.clubs.push({...data.clubs[0],id:'id'+i,name:'Клуб участников '+i,owner:'4',members:{2:Date.now()+864000000},posts:[]})
+ await p.route('http://localhost/**',r=>{
+ const path=r.request().url().split('/').pop()
+ if(path==='api'){
+ let a=r.request().postDataJSON().action
+ if(a?.op==='orbitSubmit')submission=a
+ if(a?.op==='staff')return r.fulfill({json:staff})
+ if(a?.op==='orbitStats')return r.fulfill({json:{people:54,queue:3,clubs:7,payouts:{n:1,total:5000},sales:{gross:12800,net:10752},topups:25000}})
+ if(a?.op==='orbitQueue')return r.fulfill({json:{items:[{name:'Пополнение',owner:'2',id:'z',status:'pending'}],weeks:2,catalog:[]}})
+ if(a?.op==='orbitDetail')return r.fulfill({json:{id:'z',owner:'2',target:'deposit',name:'Пополнение',status:'pending',txid:'a'.repeat(64),wallet:'T'.repeat(34),created:Date.now(),payload:{cents:1000},proof:''}})
+ if(a?.op==='orbitLedger')return r.fulfill({json:{balance:0,rows:[]}})
+ return r.fulfill({json:a?.op==='orbitInfo'?{wallet:'T'.repeat(34)}:data})
+ }
+ return r.fulfill({path:'/tmp/studio/'+(path||'platform.html')})
+ })
+ await p.goto('http://localhost/')
+ await p.waitForTimeout(550)
+ console.log((await p.locator('body').innerText()).slice(0,80))
+ for(const width of [390,320,430]){
+ await p.setViewportSize({width,height:844})
+ await p.screenshot({path:'/tmp/studio'+width+'.png'})
+ const sizes=await p.evaluate(()=>[document.documentElement.scrollWidth,...['.oa','.osearch','.club','nav'].map(s=>document.querySelector(s)?.offsetHeight)])
+ console.log(width,sizes)
+ assert.deepEqual(sizes,[width,68,44,86,64])
+ }
+ await p.fill('.osearch input','участников 8');assert.equal(await p.locator('#list .club').count(),1)
+ await p.click('.oa',{timeout:2000})
+ await p.click('[data-go="author"]',{timeout:2000})
+ await p.click('[data-ob="new"]',{timeout:2000})
+ assert.equal(await p.locator('dialog [name="category"]').count(),1)
+ assert.equal(await p.locator('dialog [name="proof"]').count(),1)
+ const f=p.locator('dialog form')
+ const jpg=await p.screenshot({type:'jpeg'})
+ for(const name of ['cover','logo','proof'])await f.locator('[name='+name+']').setInputFiles({name:'image.jpg',mimeType:'image/jpeg',buffer:jpg})
+ for(const [key,val] of Object.entries({name:'Континент',category:'Автор',about:'Описание '.repeat(5),plan:'План '.repeat(8),sample:'Текст '.repeat(10),txid:'f'.repeat(64),price:'8.50'}))await f.locator('[name='+key+']').fill(val,{timeout:2000})
+ await f.locator('[type=submit]').click({timeout:2000})
+ await p.waitForTimeout(500)
+ assert.equal(submission?.price,850)
+ assert.equal(submission?.category,'Автор')
+ assert.equal(submission?.txid,'f'.repeat(64))
+ p.setDefaultTimeout(2200)
+ await p.setViewportSize({width:390,height:844})
+ const click=sel=>p.locator(sel).first().click()
+ for(const k of ['discover','streams','clubs'])await click('nav [data-go="'+k+'"]')
+ await click('.samount');await click('dialog button')
+ await click('[data-ob="payout"]');await click('dialog button')
+ await click('[data-ob="deposit"]')
+ await p.fill('dialog [name="deposit"]','25.40')
+ await p.fill('dialog [name="txid"]','b'.repeat(64))
+ await p.locator('dialog [name="proof"]').setInputFiles({name:'image.jpg',mimeType:'image/jpeg',buffer:jpg})
+ await click('dialog [type=submit]')
+ await p.waitForTimeout(400)
+ assert.equal(submission.target,'deposit')
+ assert.equal(submission.cents,2540)
+ assert.equal(submission.txid,'b'.repeat(64))
+ await click('nav [data-go="profile"]')
+ await click('[data-go="staff"]')
+ await p.waitForSelector('#smetrics b')
+ await p.screenshot({path:'/tmp/admins.png'})
+ await click('[data-ob="queue"]')
+ await click('[data-ob="detail"]')
+ await p.waitForSelector('[data-ob="correct"]')
+ assert.deepEqual(errors,[])
+ console.log('Mobile OK')
+ }finally{await browser.close()}
+})()

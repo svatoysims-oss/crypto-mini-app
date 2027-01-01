@@ -1,0 +1,46 @@
+html body>nav:not([hidden]){display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;max-width:640px!important;margin-inline:auto!important;border-radius:0!important}
+html body>nav:not([hidden]) button{padding:4px 1px!important;min-width:0!important;font-size:12px!important;letter-spacing:0!important;line-height:16px!important;min-height:52px!important;background:none!important}
+html body>nav:not([hidden]) button.on{color:#38a9e8!important;box-shadow:inset 0 2px #38a9e8!important;border-radius:0!important}
+#app#app header.shead{font-size:14px!important;letter-spacing:.15em!important;gap:6px!important;margin:0!important;padding:0!important;align-items:center;min-width:0}
+#app#app header.shead>svg{width:25px!important;flex:none}
+#app#app header.shead button.samount{display:grid!important;align-content:center!important;justify-items:end!important;gap:1px!important;flex:0 1 auto!important;min-width:0!important;width:auto!important;max-width:48%!important;letter-spacing:0!important;margin:0 0 0 auto!important;color:#65c5ff!important;padding:0!important;line-height:16px!important;min-height:44px!important;background:none!important;border:0!important;font-size:12px!important;overflow-wrap:anywhere}
+#app#app .samount span{color:#a2b5c6!important;font-size:11px!important;font-weight:500}
+#app .sactions,#app .screate,#app #smetrics{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+#app#app .sactions{margin:0 0 12px}
+#app#app .sactions .ob,#app#app .screate button,#app .sline button{font-size:14px!important;min-height:44px!important;border-radius:13px!important;color:#a2dfff!important;background:#112332!important;border:1px solid #23415b!important;box-shadow:none!important}
+#app#app .sactions .ob:last-child,#app#app .screate button:last-child{background:#151c24!important;color:#e2eaf2!important;border-color:#283542!important}
+#app#app .screate{grid-template-columns:1.25fr 1fr}
+#app#app .screate button:only-child{grid-column:1/-1}
+#app#app .screate small{display:block!important;font-size:11px!important;color:#a9c2d7!important}
+#app#app .oh .oa{background:linear-gradient(110deg,#102a40,#111e2b)!important;border-color:#248bc5!important}
+#app#app .oh .oa svg{color:#38a9e8!important}
+#app#app .oh .osearch input,#app#app .sfeed .osearch input{border:0!important;background:none!important;outline:none!important}
+#app .sadmin,#app .sfeed{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#app .sadmin .sline{display:flex;align-items:center;gap:8px}
+#app .sline b{font-size:11px;letter-spacing:1px}
+#app #smetrics>div,#app#app .snews{background:linear-gradient(140deg,#182431,#121a23)!important;border:1px solid #293a49!important;border-radius:15px!important;display:grid;gap:7px;text-align:left;padding:13px;min-width:0;overflow-wrap:anywhere;color:#f4f6f8!important}
+#app #smetrics>div:nth-child(3) b,#app .snews small{color:#4abaff!important}
+#app #smetrics b{font-size:17px;letter-spacing:-.03em}
+#app .sadmin summary{min-height:44px;cursor:pointer;font-weight:650}
+#app .sadmin details.card{display:block!important;padding:10px!important;overflow-wrap:anywhere}
+#app .sadmin details.card[open]>summary{color:#54bfff}
+#app .sadmin form,.desk5 section article{display:grid;gap:9px;padding:12px 0;border-top:1px solid #2b3948}
+#app .snews span{color:#b6c5d4;font-size:14px}
+#app .sfeed .ct26-search{position:static!important;display:flex!important}
+#app .sfeed .ct26-search svg{position:static!important;transform:none!important;width:22px}
+@media(max-width:375px){#app#app header.shead{font-size:11px!important;letter-spacing:.09em!important;gap:4px!important}#app#app header.shead button.samount{font-size:11px!important}html body>nav:not([hidden]) button{font-size:11px!important}#app .sline b{display:none}}
+@layer ctPremium{
+ html body>nav:not([hidden]) button{background:transparent!important;border-radius:0!important}
+ html body>nav:not([hidden]) button.on{color:#39b4fa!important;background:linear-gradient(0deg,#0d2437,transparent)!important}
+ #app header.shead button.samount{background:none!important;border:none!important;color:#56bfff!important;box-shadow:none!important;padding:0!important}
+ #app .sactions button.ob,#app .screate button{color:#c2e4ff!important;background:#122639!important;border:1px solid #23435c!important}
+ #app .sactions button.ob:first-child{color:#061827!important;background:#3eb4f6!important;border:0!important}
+ #app .screate button:last-child,#app .sactions button.ob:last-child{background:#161f29!important;color:#f3f7fc!important;border-color:#2b3b49!important}
+ #app .oh .oa{background:linear-gradient(110deg,#102f48,#101d2c)!important;border:1px solid #279eda!important}
+ #app .oh .oa svg{color:#42baff!important}
+ #app .oh .club,#app .card{background:#151c24!important;border-color:#293542!important}
+ #app .osearch input[type=search]{outline:none!important;background:transparent!important;box-shadow:none!important;border:0!important}
+ #app .danger,.desk5 .danger{color:#ffa8ad!important;background:#381e27!important}
+ #app .blue,.desk5 .blue{background:#38a9e8!important;color:#061523!important}
+ #app .snews{background:#151c24!important;border:1px solid #293542!important}
+}
