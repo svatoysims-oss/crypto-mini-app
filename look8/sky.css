@@ -1,0 +1,106 @@
+/* CONTINENTAL SKY 8 */
+#app.skin8>h1{display:none}
+#app.skin8>header.shead button.samount b:before{content:'◫ ';color:#52ceff}
+.sky8{min-width:0;width:100%;color:white;--blue:linear-gradient(120deg,#00bdea,#008df4);--art:url(data:image/webp;base64,ARTDATA)}
+#app .sky8 button{border:1px solid #273b4d;border-radius:13px;background:#101b27;color:#f9fcff;padding:12px;min-width:0;cursor:pointer;line-height:1.2;font-weight:650;font-size:15px;height:auto}
+#app .sky8 button:active{filter:brightness(1.25)}
+#app .sky8 .rail8{display:flex;gap:10px;overflow:auto;scrollbar-width:none;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;padding:0 0 0 0}
+.rail8:after{content:"";flex:0 0 4%}
+.rail8::-webkit-scrollbar{display:none}
+#app .sky8 .slide8{flex:0 0 95%;scroll-snap-align:start;height:clamp(180px,48vw,252px);padding:16px;justify-content:center}
+.slide8:before,.tile8:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#030b16ef,#02102084 54%,transparent)}
+.sky8 .tag8{font-size:11px;letter-spacing:1.4px;color:#7adaff;margin-bottom:5px}
+.sky8 .live8{color:white;background:#e41d3f;padding:5px 9px;border-radius:7px}
+.sky8 .slide8 b,.sky8 .slide8 small,.sky8 .tile8 b,.sky8 .tile8 small{display:block;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:white}
+.sky8 .slide8 b{font-size:clamp(20px,5.7vw,30px);max-width:90%}
+.sky8 .slide8 small{font-size:14px}
+.sky8 .cta8,#app .sky8 .author8{background:var(--blue);border:0;color:white;border-radius:10px;padding:12px 18px;font-weight:750;margin-top:10px}
+.sky8 .dots8{display:flex;justify-content:center}
+#app .dots8 button{border:0;border-radius:0;width:28px;min-height:34px;padding:0;background:radial-gradient(circle,#48576a 4px,transparent 5px)}
+#app .dots8 button[aria-pressed=true]{background:radial-gradient(circle,#00c5ff 4px,transparent 5px)}
+.sky8 .head8,.tools8{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 14px}
+#app .sky8 input{margin-bottom:12px;width:100%}
+#app .tools8{margin-top:16px;flex-wrap:wrap}
+#app .tools8 button{font-size:13px;flex:1 auto}
+#app .account8 .ct-profile-hero small{font-size:16px;color:#abbace;overflow-wrap:anywhere}
+#app .sky8 .author8,#app .sky8 .team8{display:block;width:100%;height:52px;font-size:18px;margin:10px 0}
+#app .quick8 button{display:grid;place-items:center;align-content:center;gap:12px;min-height:104px;background:linear-gradient(130deg,#14202e,#09111b)}
+#app .quick8 svg{color:#22d5ff;width:32px;height:32px}
+#app .more8{display:grid;gap:8px;margin-top:16px}
+#app .sky8 .sub8{text-transform:uppercase;margin:6px 0 18px;color:#becbd9;font-size:12px;letter-spacing:1.6px}
+#app .sky8 .slide8{flex-basis:96%;height:190px;scroll-snap-align:start;border:1px solid #23577b;border-radius:16px}
+#app .sky8 .find8{display:flex;align-items:center;gap:10px;padding:0 12px;background:#101a27;border:1px solid #29394d;border-radius:12px;margin-bottom:14px}
+#app .sky8 .find8 svg{width:20px;color:#a2afc0}
+#app.skin8 .sky8 .club .copy b{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:16px}
+#app.skin8 .sky8 .club .copy small{font-size:12px;color:#bbc7d7}
+#app.skin8 .sky8 .club .end{display:grid;justify-items:center;gap:5px}
+#app.skin8 .sky8 .club .end svg{width:17px;height:17px}
+#app .quick8{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#app .account8 .more8{background:#0e1823;gap:0;border:1px solid #283749;border-radius:15px}
+#app .account8 .more8 button{display:flex;gap:12px;align-items:center;padding:16px;text-align:left;background:transparent;border:0;border-bottom:1px solid #253241;border-radius:0}
+#app .more8 button:after{content:'›';margin-left:auto;color:#9aafc6}
+#app .more8 svg{width:23px;height:23px;color:#38bfff}
+#app .intro8 .slide8{margin:0;padding:22px;background:#091623}
+#app .intro8 .slide8 p{max-width:68%;font-size:15px;margin:6px 0;color:#d7e9ff}
+#app .intro8 form{display:grid;gap:14px}
+#app .intro8 p{font-size:14px;margin:0;line-height:1.45;color:#bbcada}
+#app .intro8 .check{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:1.4}
+#app .intro8 .pause8{display:block;margin:0 auto 16px;font-size:13px;background:none;border:0;padding:6px;color:#5cc6ff}
+#app.skin8 .sky8 .account8{width:100%}
+@layer ctPremium {
+#app.skin8{background:#060d14!important;padding-bottom:calc(100px + env(safe-area-inset-bottom))!important}
+#app.skin8>header.shead{display:flex!important;justify-content:flex-start!important;font-weight:800!important;min-height:54px!important}
+#app.skin8>header.shead button.samount{background:#0b141f!important;padding:7px 9px!important;border:1px solid #364653!important;border-radius:12px!important;margin-left:auto!important;color:white!important;min-width:0!important}
+#app.skin8>header.shead button.samount span{display:none!important}
+#app.skin8>header.shead button.samount b{font-size:clamp(11px,3vw,14px)!important;color:white!important;letter-spacing:0!important}
+#app .sky8 .picture8,#app .account8 .ct-brand-cover>*{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:-2;border-radius:0!important}
+.atlas8,#app .sky8 .ct-brand-cover-art{background-image:var(--art)!important;background-size:203% 204%!important;background-position:0 0!important}
+#app .atlas8.a1{background-position:100% 0!important}
+#app .atlas8.a2{background-position:0 100%!important}
+#app .atlas8.a3{background-position:100% 100%!important}
+#app .sky8 h1{margin:0!important;font-size:27px!important;text-align:left!important;overflow-wrap:anywhere}
+#app .sky8 input[hidden]{display:none!important}
+#app .account8 .ct-profile-hero{display:block!important;text-align:left!important;margin:0 0 15px!important;background:none!important;border:none!important;padding:0!important;overflow:visible!important}
+#app .account8 .ct-brand-cover{display:block!important;width:100%!important;aspect-ratio:2.15;height:auto!important;position:relative!important;isolation:isolate;overflow:hidden;border-radius:14px!important;margin:0!important}
+#app .account8 .ct-brand-cover-art>*{display:none!important}
+#app .account8 .ct-profile-avatar.ct-avatar{position:relative!important;inset:auto!important;transform:none!important;display:grid!important;place-items:center!important;box-sizing:border-box!important;width:108px!important;height:108px!important;min-width:108px!important;max-width:108px!important;min-height:108px!important;max-height:108px!important;aspect-ratio:1!important;flex:none!important;border-radius:50%!important;overflow:hidden!important;border:3px solid #12c6ff!important;background:#123754!important;margin:-60px 0 12px 10px!important;padding:0!important;font-size:34px!important}
+#app .account8 .ct-profile-avatar img{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;border-radius:50%!important}
+html body>nav:not([hidden])[data-permanent]{width:calc(100% - 16px)!important;bottom:calc(6px + env(safe-area-inset-bottom))!important;height:68px!important;border:1px solid #2b3b4b!important;border-radius:19px!important;background:#0d1722fa!important;padding:4px!important;margin:auto!important}
+html body>nav:not([hidden])[data-permanent] button.on{background:none!important;color:#12ccff!important;box-shadow:none!important}
+#app.skin8 img.brand8,#app img.brand8{width:32px!important;height:32px!important;object-fit:contain;border-radius:9px!important;margin-right:5px;flex:none}
+#app.skin8 header.shead{margin-bottom:15px!important}
+#app .sky8 .find8 input{border:0!important;padding:0!important;background:none!important;margin:0!important;height:44px!important}
+#app.skin8 .sky8 #list{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
+#app.skin8 .sky8 #list button.club{display:flex!important;align-items:center!important;gap:12px!important;padding:12px!important;background:linear-gradient(120deg,#152130,#0e1620)!important;border:1px solid #263747!important;min-height:86px!important;text-align:left!important}
+#app.skin8 .sky8 .club .copy{display:grid!important;flex:1;gap:3px;min-width:0}
+#app.skin8 .sky8 .club .logo{width:55px!important;height:55px!important;border-radius:12px!important;display:grid;place-items:center;object-fit:cover;flex:none;background:linear-gradient(145deg,#087dd1,#052247)}
+#app.skin8 .sky8 .club .status{color:#56efac!important;font-size:12px}
+#app.skin8 .account8 .ct-profile-hero{padding:14px 0!important;text-align:center!important;background:radial-gradient(ellipse,#083254,transparent 70%)!important}
+#app.skin8 .account8 .ct-profile-hero h1{text-align:center!important;margin:8px 0!important}
+#app.skin8 .account8 .ct-profile-avatar.ct-avatar{margin:0 auto 12px!important;box-shadow:0 0 28px #009dff38}
+#app.skin8 .account8 .ct-brand-cover+.ct-profile-avatar.ct-avatar{margin-top:-55px!important}
+#app .intro8 input[type=checkbox]{appearance:auto!important;width:22px!important;height:22px!important;flex:none;accent-color:#00affe;margin:0}
+#app.skin8 .sky8 .rail8 .slide8{position:relative!important;display:flex!important;isolation:isolate;overflow:hidden;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;text-align:left!important;gap:6px!important;box-sizing:border-box!important;padding:16px!important;border-radius:16px!important}
+#app.skin8 .sky8 .slide8 b{font-size:clamp(18px,5vw,24px)!important;line-height:1.22!important}
+#app.skin8 .sky8 .slide8 small{color:#d3e0ec!important;font-size:14px!important}
+#app.skin8 .sky8 .slide8 .cta8{margin-top:9px!important;line-height:18px!important;font-size:14px!important}
+#app.skin8 .sky8 .dots8 button{background:radial-gradient(circle,#48576a 4px,transparent 5px)!important;border:none!important;box-shadow:none!important;padding:0!important;width:27px!important;height:35px!important;min-height:0!important}
+#app.skin8 .sky8 .dots8 button[aria-pressed=true]{background:radial-gradient(circle,#0ac5ff 4px,transparent 5px)!important}
+#app.skin8 .sky8 .sub8{margin:5px 0 15px!important}
+#app.skin8 .sky8 .find8 input{border:none!important;box-shadow:none!important;background:transparent!important}
+#app.skin8 .sky8 .more8 button{border:none!important;border-bottom:1px solid #243241!important;border-radius:0!important;background:transparent!important;justify-content:flex-start!important}
+#app.skin8 .account8 .ct-profile-hero h1{font-size:24px!important;text-align:center!important}
+#app.skin8 .sky8 .pause8{padding:5px!important;background:none!important;border:none!important;min-height:32px!important}
+#app.skin8 .sky8 .author8{background:var(--blue)!important}
+#app.skin8 .sky8 .ct-profile-hero .ct-profile-avatar.ct-avatar{margin:0 auto 12px!important;border:3px solid #12c6ff!important}
+#app.skin8 .sky8 .ct-profile-hero .ct-brand-cover+.ct-profile-avatar.ct-avatar{margin-top:-54px!important}
+#app .ct-social-avatar.ct-avatar{display:grid!important;place-items:center!important;width:86px!important;height:86px!important;aspect-ratio:1!important;flex:none!important;border-radius:50%!important;overflow:hidden!important;padding:0!important}
+#app .ct-social-avatar.ct-avatar img{width:100%!important;height:100%!important;object-fit:cover!important}
+}
+@layer ctPremium{
+#app.skin8 .account8 .ct-profile-hero h1{display:block!important;width:100%!important;justify-content:center!important}
+#app.skin8 .sky8 .sub8{display:block!important;min-height:0!important;height:auto!important;line-height:1.4!important;padding:0!important}
+#app.skin8 .sky8 .dots8{height:36px!important;align-items:center!important}
+#app#app.skin8 header.shead button.samount{padding:5px 9px!important;min-width:0!important;min-height:36px!important}
+#app.skin8 .sky8 .quick8 button{background:linear-gradient(145deg,#132334,#0b1724)!important;border-color:#2b435e!important}
+}

@@ -1,0 +1,81 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict')
+;(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',args:['--no-sandbox']})
+ try{
+ const p=await browser.newPage({viewport:{width:390,height:844}})
+ p.setDefaultTimeout(2300)
+ const errors=[]
+ p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+ let consent,registered=false,submission,adminOp
+ const clubs=['Arcanix VIP','North Trade','Atlas Club'].map((name,i)=>({name,id:'c'+i,owner:'3',posts:[],members:{2:Date.now()+864000000}}))
+ const data={user:{id:'2',role:'admin',name:'Алексей',username:'alex_trade',photo:'https://example.org/avatar',state:{},credit5:12500},clubs,orbit:{school:{week:0},owned:[],requests:[],drafts:[]},directory:clubs,available:0,webMode:false}
+ await p.route('https://example.org/avatar',r=>r.fulfill({path:'art.webp'}))
+ await p.route('http://localhost/**',r=>{
+ const path=r.request().url().split('/').pop()
+ if(path!=='api')return r.fulfill({path:path||'platform.html'})
+ const a=r.request().postDataJSON().action||{}
+ if(a.op==='consent')consent=a.ads
+ if(a.op==='register'){registered=true;submission=a}
+ if(a.op==='desk5list')return r.fulfill({json:{access:'admin',rows:[{name:'Иван',id:'3'}]}})
+ if(a.op==='desk5user')return r.fulfill({json:{access:'admin',p:{name:'Иван'},client:100,author:200,clubs:[],sales:[]}})
+ if(a.op==='desk5money'||a.op==='desk5avatar')adminOp=a
+ if(a.op==='orbitBalance7')return r.fulfill({json:{balance:12500}})
+ return r.fulfill({json:registered?data:{registration:true,name:'Алексей'}})
+ })
+ await p.goto('http://localhost/')
+ await p.waitForSelector('.intro8')
+ await p.screenshot({path:'/tmp/intro8.png'})
+ await p.click('[type=submit]')
+ assert(!registered)
+ await p.check('input[name=terms]')
+ await p.click('[type=submit]')
+ await p.waitForSelector('.find8')
+ assert(submission.confirm8&&!submission.ads)
+ for(const width of [390,320,430]){
+ await p.setViewportSize({width,height:844})
+ await p.click('nav [data-go=clubs]')
+ await p.waitForSelector('.find8')
+ await p.waitForTimeout(150)
+ await p.screenshot({path:'/tmp/home8-'+width+'.png'})
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ await p.click('.dots8 button:nth-child(2)')
+ await p.waitForSelector('.dots8 button:nth-child(2)[aria-pressed=true]')
+ await p.fill('input[type=search]','Atlas')
+ assert.equal(await p.locator('#list .club').count(),1)
+ await p.click('nav [data-go=profile]')
+ await p.waitForSelector('.account8')
+ await p.waitForTimeout(150)
+ const b=await p.locator('.ct-profile-avatar').boundingBox()
+ assert.equal(b.width,b.height)
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ await p.screenshot({path:'/tmp/ac8-'+width+'.png'})
+ }
+ console.log('OK mobile registration, swipe controls, search, profile circle and overflow')
+ await p.click('.more8 [data-ct-settings]')
+ for(const expected of [true,false]){
+  await p.setChecked('#ctSettings input[name=ads]',expected)
+  await p.click('#ctSettings form [type=submit]')
+  await p.waitForTimeout(150)
+  assert.equal(consent,expected)
+  assert.equal(await p.evaluate(()=>user.ads),expected)
+ }
+ await p.click('#ctSettings [data-settings-close]')
+ console.log('OK opt-in and opt-out')
+ await p.evaluate(()=>open5(false))
+ await p.getByText(/Иван/).click()
+ await p.getByText('Изменить',{exact:true}).first().click()
+ await p.fill('dialog [name=amount]','9.50')
+ await p.fill('dialog [name=reason]','Исправление')
+ await p.click('dialog button[type=submit]')
+ await p.waitForSelector('dialog [data-do5]')
+ assert.equal(adminOp.kind,'client')
+ assert.equal(adminOp.amount,'9.50')
+ await p.getByText('Скрыть аватар').click()
+ await p.fill('dialog [name=reason]','Нарушение')
+ await p.click('dialog button[type=submit]')
+ await p.waitForTimeout(200)
+ assert.equal(adminOp.hide,true)
+ console.log('OK admin controls')
+ assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})()
