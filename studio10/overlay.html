@@ -1,0 +1,23 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>CONTINENTAL</title>
+<style>body{background:transparent;color:white;margin:0;font:600 22px/1.35 system-ui}main{position:fixed;inset:auto 0 0;padding:12px}p{border-left:4px solid #00aeff;border-radius:12px;padding:12px;background:#061421df;overflow-wrap:anywhere;margin:7px 0;animation:show .3s ease}b{color:#4bd4ff}@keyframes show{from{transform:translateY(10px);opacity:0}}</style>
+<main></main><script>
+const key=location.hash.slice(1),main=document.querySelector('main')
+let prev=''
+async function tick(){
+ try{
+  const r=await fetch('/ct10-widget',{headers:{'X-Overlay':key}})
+  if(!r.ok)throw Error()
+  const rows=await r.json(),sig=JSON.stringify(rows)
+  if(sig!==prev){
+   const old=new Map([...main.children].map(el=>[el.id,el]))
+   main.replaceChildren(...rows.map(x=>{
+    if(old.has(String(x.seq)))return old.get(String(x.seq))
+    const p=document.createElement('p'),b=document.createElement('b')
+    p.id=x.seq;b.textContent=(x.name||'CONTINENTAL')+'  ';p.append(b,document.createTextNode(x.body));return p
+   }));prev=sig
+  }
+ }catch{main.replaceChildren();prev=''}
+ setTimeout(tick,2200)
+}
+tick()
+</script></html>
