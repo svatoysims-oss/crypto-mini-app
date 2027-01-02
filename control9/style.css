@@ -1,0 +1,43 @@
+/* CONTINENTAL CONTROL 9 */
+@layer ctPremium {
+html body,html body #app.skin8{background:var(--ct-bg,#060d14)!important}
+#app.skin8 header.shead{border-bottom:1px solid color-mix(in srgb,var(--ct-accent) 50%,transparent)!important}
+#app .sky8>h1,#app .school9>h2,#app .school9>h3,#app .sadmin>h2{border-left:4px solid var(--ct-accent)!important;padding-left:10px!important}
+#app.skin8 .sky8 #list button.club,#app .school9 .card,.desk9 details,.desk9 article{box-shadow:inset 3px 0 var(--ct-accent)!important;border-radius:var(--ct-radius)!important}
+#app.skin8 .sky8 .rail8 .slide8,#app.skin8 .sky8 .more8{border-color:color-mix(in srgb,var(--ct-accent) 58%,#142638)!important}
+#app.skin8 .sky8 .ct-profile-hero .ct-profile-avatar.ct-avatar{
+ width:var(--ct-avatar)!important;height:var(--ct-avatar)!important;min-width:var(--ct-avatar)!important;min-height:var(--ct-avatar)!important;max-width:var(--ct-avatar)!important;max-height:var(--ct-avatar)!important;border-color:var(--ct-accent)!important}
+#app.skin8 .account8 .ct-profile-hero,#app.skin8 .account8 .ct-profile-hero h1{text-align:var(--ct-align)!important}
+#app.skin8 .account8 .ct-profile-hero h1{display:block!important}
+html[data-align9=left] #app.skin8 .sky8 .ct-profile-hero .ct-profile-avatar.ct-avatar{margin-left:0!important}
+html[data-align9=right] #app.skin8 .sky8 .ct-profile-hero .ct-profile-avatar.ct-avatar{margin-right:0!important}
+#app.skin8 .sky8 .quick8{grid-template-columns:repeat(var(--ct-columns),minmax(0,1fr))!important}
+#app.skin8 .sky8 :is(.quick8,.tools8,.more8) button.cfg9,#app .controls9 button,#app .school9 button[data-nine],body dialog.desk9 button{
+ min-height:var(--tall,var(--ct-height))!important;background:var(--own,var(--ct-button))!important;color:white!important;border-radius:var(--ct-radius)!important;font-size:var(--ct-font)!important;overflow-wrap:anywhere;white-space:normal;gap:7px}
+#app.skin8 .sky8 .quick8 button.cfg9{min-height:var(--tall,102px)!important}
+#app.skin8 .sky8 button.cfg9 svg{color:var(--ct-accent)!important;flex:none}
+#app.skin8 .sky8 .more8{gap:4px!important;background:transparent!important;border:0!important}
+html body>nav:not([hidden])[data-permanent]{border-top:2px solid var(--ct-accent)!important}
+html body>nav:not([hidden])[data-permanent] button.cfg9.on{color:var(--ct-accent)!important}
+html body>nav:not([hidden])[data-permanent] button.cfg9{background:var(--own,transparent)!important}
+body>nav button.cfg9 span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .controls9,#app .school9,dialog.desk9>section,dialog.desk9 article,dialog.desk9 details[open],dialog.desk9 fieldset{display:grid!important;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+#app .school9 video,body dialog.desk9 video{width:100%;max-height:58vh;border-radius:12px;background:#02080d}
+body dialog.desk9 video:not([src]){display:none}
+#app .school9 label,body dialog.desk9 label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;font-size:15px}
+#app .school9 input[type=radio],body dialog.desk9 input:is([type=radio],[type=checkbox]){appearance:auto!important;width:22px!important;height:22px!important;accent-color:var(--ct-accent)}
+#app .school9 fieldset,body dialog.desk9 fieldset,body dialog.desk9 article,body dialog.desk9 details{padding:12px;border:1px solid #275478;border-radius:12px;margin:6px 0;min-width:0;overflow-wrap:anywhere}
+body dialog.desk9{display:block!important;overflow-y:auto!important}
+body dialog.desk9 summary{padding:10px 0;cursor:pointer;color:#84d4ff}
+body dialog.desk9 input:not([type=radio],[type=checkbox]),body dialog.desk9 select,body dialog.desk9 textarea{width:100%!important;min-height:42px;padding:8px;background:#07131e;border:1px solid #314864;color:white;border-radius:8px}
+body dialog.desk9 [role=alert]:not(:empty),#app .school9 [role=alert]{color:#ffc1c1;background:#431925;position:sticky;bottom:0}
+#app .school9 p,body dialog.desk9 p{white-space:pre-wrap;overflow-wrap:anywhere}
+body dialog.desk9 button[data-nine=save],body dialog.desk9 button[data-nine=ok]{background:#0068b5!important}
+.demo9{padding:12px;color:white;text-align:center;border:2px solid}
+}
+@media(prefers-reduced-motion:no-preference){
+html[data-motion9=fade] #app>.stack,html[data-motion9=fade] #app>.home{animation:fade9 .2s ease}
+html[data-motion9=slide] #app>.stack,html[data-motion9=slide] #app>.home{animation:slide9 .22s ease}
+}
+@keyframes fade9{from{opacity:.2}}
+@keyframes slide9{from{opacity:.35;transform:translateY(12px)}}
